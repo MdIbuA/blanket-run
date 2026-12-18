@@ -5,6 +5,9 @@
 set -euo pipefail
 REPO="MdIbuA/blanket-run"
 ROLE="blanket-run-github-deploy"
+OWNER="${REPO%%/*}"; NAME="${REPO##*/}"
+# GitHub's OIDC subject is either repo:owner/name:ref:... or, on accounts using
+# immutable IDs, repo:owner@<id>/name@<id>:ref:... Both are accepted below.
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 PROVIDER="arn:aws:iam::${ACCOUNT}:oidc-provider/token.actions.githubusercontent.com"
 
@@ -18,8 +21,8 @@ aws iam add-client-id-to-open-id-connect-provider --open-id-connect-provider-arn
 cat > /tmp/trust.json <<JSON
 {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Federated":"${PROVIDER}"},
 "Action":"sts:AssumeRoleWithWebIdentity","Condition":{
-"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com",
-"token.actions.githubusercontent.com:sub":"repo:${REPO}:ref:refs/heads/main"}}}]}
+"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com"},
+"StringLike":{"token.actions.githubusercontent.com:sub":["repo:${OWNER}/${NAME}:ref:refs/heads/main","repo:${OWNER}@*/${NAME}@*:ref:refs/heads/main"]}}}]}
 JSON
 aws iam get-role --role-name "$ROLE" >/dev/null 2>&1 &&
   aws iam update-assume-role-policy --role-name "$ROLE" --policy-document file:///tmp/trust.json ||
