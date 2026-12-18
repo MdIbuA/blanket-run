@@ -27,8 +27,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -44,7 +44,7 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Read AWS account
         id: acct
@@ -57,14 +57,14 @@ jobs:
           [ ${#id} -eq 12 ] || { echo "::error::deploy/aws-account-id must hold a 12-digit account ID"; exit 1; }
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         if: steps.acct.outputs.skip != 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: '**/package-lock.json'
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v5
         if: steps.acct.outputs.skip != 'true'
         with:
           role-to-assume: arn:aws:iam::${{ steps.acct.outputs.id }}:role/blanket-run-github-deploy
