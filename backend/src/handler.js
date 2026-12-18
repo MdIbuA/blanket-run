@@ -1,0 +1,76 @@
+// One Lambda behind an API Gateway HTTP API. A small router keeps cold starts
+// to one function and the deploy to one resource; each route is still a pure
+// service call, so splitting into per-route functions later is mechanical.
+import * as svc from './service.js';
+import { seedData } from './seed.js';
+import { HttpError } from './errors.js';
+
+const CORS = {
+  'access-control-allow-origin': process.env.ALLOWED_ORIGIN || '*',
+  'access-control-allow-headers': 'content-type,x-volunteer-id,x-volunteer-name,x-admin-token',
+  'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS',
+};
+
+const json = (statusCode, body) => ({
+  statusCode,
+  headers: { 'content-type': 'application/json', ...CORS },
+  body: JSON.stringify(body),
+});
+
+function volunteerFrom(headers) {
+  const id = headers['x-volunteer-id'];
+  const name = headers['x-volunteer-name'] && decodeURIComponent(headers['x-volunteer-name']);
+  if (!id || !name) return null;
+  if (!/^[\w-]{4,40}$/.test(id)) return null;
+  return { id, name: name.trim().slice(0, 30) };
+}
+
+const routes = [
+  ['GET', /^\/state$/, ({ volunteer }) => svc.getState(volunteer)],
+  ['GET', /^\/needs\/([\w-]+)\/matches$/, ({ params }) => svc.matchesForNeed(params[0])],
+  ['POST', /^\/needs$/, ({ body, volunteer }) => svc.createNeed(body, volunteer)],
+  ['PATCH', /^\/needs\/([\w-]+)$/, ({ params, body, volunteer }) => svc.updateNeed(params[0], body, volunteer)],
+  ['POST', /^\/bundles$/, ({ body, volunteer }) => svc.createBundle(body, volunteer)],
+  ['POST', /^\/bundles\/([\w-]+)\/claim$/, ({ params, body, volunteer }) => svc.claimBundle(params[0], body, volunteer)],
+  ['POST', /^\/bundles\/([\w-]+)\/release$/, ({ params, volunteer }) => svc.releaseBundle(params[0], volunteer)],
+  ['POST', /^\/bundles\/([\w-]+)\/pickup$/, ({ params, volunteer }) => svc.pickupBundle(params[0], volunteer)],
+  ['POST', /^\/bundles\/([\w-]+)\/deliver$/, ({ params, body, volunteer }) => svc.deliverBundle(params[0], body, volunteer)],
+  ['POST', /^\/admin\/reset$/, async ({ headers }) => {
+    const token = process.env.ADMIN_TOKEN;
+    if (!token || headers['x-admin-token'] !== token) throw new HttpError(403, 'FORBIDDEN', 'Admin token required');
+    await svc.deleteAll();
+    await svc.writeAll(seedData());
+    return { ok: true };
+  }],
+];
+
+export async function handler(event) {
+  const method = event.requestContext?.http?.method || event.httpMethod;
+  const path = (event.rawPath || event.path || '/').replace(/^\/api/, '').replace(/\/$/, '') || '/';
+  if (method === 'OPTIONS') return { statusCode: 204, headers: CORS };
+
+  const headers = Object.fromEntries(Object.entries(event.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+  let body = {};
+  if (event.body) {
+    try {
+      body = JSON.parse(event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString() : event.body);
+    } catch {
+      return json(400, { error: { code: 'BAD_JSON', message: 'Body must be JSON' } });
+    }
+  }
+
+  for (const [m, re, fn] of routes) {
+    if (m !== method) continue;
+    const match = path.match(re);
+    if (!match) continue;
+    try {
+      const result = await fn({ params: match.slice(1), body, headers, volunteer: volunteerFrom(headers) });
+      return json(200, result);
+    } catch (e) {
+      if (e instanceof HttpError) return json(e.status, { error: { code: e.code, message: e.message, ...e.details } });
+      console.error(e);
+      return json(500, { error: { code: 'INTERNAL', message: 'Something went wrong on our side' } });
+    }
+  }
+  return json(404, { error: { code: 'NO_ROUTE', message: `No route for ${method} ${path}` } });
+}

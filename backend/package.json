@@ -1,0 +1,22 @@
+{
+  "name": "blanket-run-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Blanket Run API: Lambda + API Gateway + DynamoDB",
+  "scripts": {
+    "dev": "node src/local.js",
+    "test": "node --test test/*.test.js",
+    "sam:build": "PATH=\"$PWD/node_modules/.bin:$PATH\" sam build",
+    "sam:deploy": "sam deploy --parameter-overrides AdminToken=$ADMIN_TOKEN AllowedOrigin=${ALLOWED_ORIGIN:-*}",
+    "seed:remote": "curl -fsS -X POST \"$API_URL/admin/reset\" -H \"x-admin-token: $ADMIN_TOKEN\" && echo"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.700.0",
+    "@aws-sdk/lib-dynamodb": "^3.700.0"
+  },
+  "devDependencies": {
+    "dynalite": "^4.0.0",
+    "esbuild": "^0.28.2"
+  }
+}
