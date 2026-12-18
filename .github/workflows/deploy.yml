@@ -1,4 +1,5 @@
 name: Test and deploy to AWS
+# One-time AWS setup: run deploy/bootstrap-aws.sh in CloudShell (creates the OIDC role this assumes).
 
 on:
   push:
