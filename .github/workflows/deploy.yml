@@ -79,6 +79,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::${{ steps.acct.outputs.id }}:role/blanket-run-github-deploy
           aws-region: ${{ env.AWS_REGION }}
+          role-session-name: blanket-run-deploy-${{ github.run_id }}
 
       - uses: aws-actions/setup-sam@v2
         if: steps.acct.outputs.skip != 'true'
