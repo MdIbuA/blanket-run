@@ -7,7 +7,7 @@ import { HttpError } from './errors.js';
 
 const CORS = {
   'access-control-allow-origin': process.env.ALLOWED_ORIGIN || '*',
-  'access-control-allow-headers': 'content-type,x-volunteer-id,x-volunteer-name,x-admin-token',
+  'access-control-allow-headers': 'content-type,x-volunteer-id,x-volunteer-name',
   'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS',
 };
 
@@ -35,16 +35,26 @@ const routes = [
   ['POST', /^\/bundles\/([\w-]+)\/release$/, ({ params, volunteer }) => svc.releaseBundle(params[0], volunteer)],
   ['POST', /^\/bundles\/([\w-]+)\/pickup$/, ({ params, volunteer }) => svc.pickupBundle(params[0], volunteer)],
   ['POST', /^\/bundles\/([\w-]+)\/deliver$/, ({ params, body, volunteer }) => svc.deliverBundle(params[0], body, volunteer)],
-  ['POST', /^\/admin\/reset$/, async ({ headers }) => {
-    const token = process.env.ADMIN_TOKEN;
-    if (!token || headers['x-admin-token'] !== token) throw new HttpError(403, 'FORBIDDEN', 'Admin token required');
-    await svc.deleteAll();
-    await svc.writeAll(seedData());
-    return { ok: true };
-  }],
 ];
 
+// Direct Lambda invocations (not via API Gateway) for operators. Only callers
+// with lambda:InvokeFunction in IAM can reach this, so no shared secret is
+// needed and there is no admin route on the public API.
+async function adminInvoke(action) {
+  if (action === 'seed-if-empty') {
+    const { points } = await svc.getState(null);
+    if (points.length) return { seeded: false, reason: 'already has data' };
+  } else if (action === 'reset') {
+    await svc.deleteAll();
+  } else {
+    return { error: `unknown admin action ${action}` };
+  }
+  await svc.writeAll(seedData());
+  return { seeded: true };
+}
+
 export async function handler(event) {
+  if (event.admin && !event.requestContext) return adminInvoke(event.admin);
   const method = event.requestContext?.http?.method || event.httpMethod;
   const path = (event.rawPath || event.path || '/').replace(/^\/api/, '').replace(/\/$/, '') || '/';
   if (method === 'OPTIONS') return { statusCode: 204, headers: CORS };

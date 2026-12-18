@@ -52,7 +52,7 @@ flowchart LR
   subgraph Phone["Volunteer / shelter / donation desk (browser)"]
     UI["React SPA<br/>polls /state every 4s"]
   end
-  UI -- HTTPS --> AMP["AWS Amplify Hosting<br/>static site + CDN"]
+  UI -- HTTPS --> CF["CloudFront<br/>CDN, HTTPS"] --> S3[("S3<br/>private bucket, OAC")]
   UI -- "REST (JSON)" --> APIGW["API Gateway<br/>HTTP API, CORS, throttling"]
   APIGW --> L["Lambda (Node.js 22, arm64)<br/>router → service → domain"]
   L -- "conditional writes<br/>consistent reads" --> DDB[("DynamoDB<br/>single table, on-demand<br/>TTL on activity feed")]
@@ -64,9 +64,10 @@ flowchart LR
 | **DynamoDB** | Single table (`pk` = entity type, `sk` = id). Conditional writes give us atomic claims and optimistic locking. TTL clears the activity feed after 24h. On-demand billing, point-in-time recovery on. |
 | **Lambda** | One function with a small router (one cold-start path, one deploy unit). Business rules live in `domain.js` as pure functions. |
 | **API Gateway (HTTP API)** | CORS, route throttling (50 rps, burst 100), $1/million requests. |
-| **Amplify Hosting** | Builds and serves the React app from this repo (`amplify.yml`). |
+| **CloudFront + S3** | Serves the React app over HTTPS from a private bucket (Origin Access Control). Hashed assets are cached for a year; `index.html` is never cached, so deploys show up immediately. |
+| **IAM + GitHub OIDC** | CI deploys with short-lived credentials pinned to this repo's `main` branch. No stored keys. |
 | **CloudWatch / X-Ray** | Logs (7-day retention) and tracing on the function. |
-| **SAM** | The whole backend is `template.yaml`: one `sam deploy`. |
+| **SAM / CloudFormation** | The whole stack (API, data, web hosting) is `template.yaml`: one `sam deploy`. Demo data is loaded by invoking the Lambda directly, so IAM is the auth and there is no admin endpoint on the public API. |
 
 Everything fits in the AWS Free Tier.
 
@@ -92,7 +93,6 @@ Bundle lifecycle: `AVAILABLE → CLAIMED (90-min lease) → PICKED_UP → DELIVE
 | POST | `/bundles/{id}/claim` | `{ claimId, needId? }`. `409 ALREADY_CLAIMED` includes `alternatives` |
 | POST | `/bundles/{id}/pickup` · `/release` · `/deliver` | Only the claimer; `deliver` takes an optional `shelterId` for reroutes |
 | POST | `/needs` · PATCH `/needs/{id}` | PATCH needs `expectedVersion` (`409 STALE_NEED` if it's out of date) |
-| POST | `/admin/reset` | Reseed demo data (`x-admin-token`) |
 
 Volunteers are identified by a name and a random id kept on the device (headers `x-volunteer-id` / `x-volunteer-name`). See *What's next* for Cognito.
 
@@ -113,32 +113,24 @@ cd frontend && npm install && npm run dev     # UI on :5173, /api proxied to :30
 Open two browser windows with different names, and both tap *Claim* on the same bundle.
 
 ```bash
-cd backend && npm test                        # 10 tests, incl. the 25-way race
+cd backend && npm test                        # 11 tests, incl. the 25-way race
 ```
 
-## Deploy to AWS (~15 minutes)
+## Deploy to AWS (automatic, from GitHub)
 
-Prereqs: an AWS account, [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured (`aws configure`, region `ap-south-1`), [SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html).
+Every push to `main` runs `.github/workflows/deploy.yml`: tests → `sam deploy` → load demo data → build the web app → upload to S3 → invalidate CloudFront → **live smoke test** (10 simultaneous claims on the real DynamoDB, expecting exactly one winner) → write the URLs to [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
-**1. Backend: API Gateway + Lambda + DynamoDB**
-```bash
-cd backend
-npm install
-npm run sam:build
-ADMIN_TOKEN=pick-a-long-random-string npm run sam:deploy
-```
-Copy the `ApiUrl` output, then load the demo data:
-```bash
-API_URL=https://xxxx.execute-api.ap-south-1.amazonaws.com ADMIN_TOKEN=pick-a-long-random-string npm run seed:remote
-```
+AWS access uses **GitHub OIDC**: the workflow gets short-lived credentials for one IAM role, which only this repo's `main` branch can assume. No AWS keys are stored in GitHub.
 
-**2. Frontend: Amplify Hosting**
-1. Push this repo to GitHub.
-2. AWS Console → Amplify → *Create new app* → GitHub → pick the repo and branch. Amplify detects `amplify.yml` (monorepo, app root `frontend`).
-3. Under *Environment variables* add `VITE_API_URL` = your `ApiUrl`, then deploy.
-4. Optional hardening: redeploy the backend with `ALLOWED_ORIGIN=https://main.xxxx.amplifyapp.com` to lock down CORS.
+**One-time setup (2 minutes):**
+1. In the AWS console, open **CloudShell** (the `>_` icon in the top bar) and paste the contents of [`deploy/bootstrap-aws.sh`](deploy/bootstrap-aws.sh). It prints your account ID.
+2. Put that 12-digit ID in `deploy/aws-account-id` and push. That push deploys everything.
 
-Tear it all down afterwards: `sam delete` and delete the Amplify app.
+To wipe and reload the demo data: Actions → *Test and deploy to AWS* → *Run workflow* → tick **reset_data**.
+
+To tear it all down: empty the site bucket, then `aws cloudformation delete-stack --stack-name blanket-run --region ap-south-1`.
+
+Manual deploy instead: `cd backend && npm ci && npm run sam:build && npm run sam:deploy`, then build `frontend` with `VITE_API_URL` and upload `dist/` to the `SiteBucketName` output.
 
 ---
 
@@ -157,7 +149,10 @@ Tear it all down afterwards: `sam delete` and delete the Amplify app.
 
 ## Project layout
 ```
-backend/   template.yaml (SAM) · src/handler.js (router) · src/service.js (DynamoDB) · src/domain.js (pure rules) · test/
+backend/   template.yaml (SAM: API, DynamoDB, S3, CloudFront) · src/handler.js (router) · src/service.js (DynamoDB) · src/domain.js (pure rules) · test/
 frontend/  React + Vite · src/App.jsx · volunteer.jsx · desks.jsx (shelter, donation, race test)
 docs/      demo-script.md: the 3-minute video, shot by shot
+deploy/    bootstrap-aws.sh (one-time OIDC role) · aws-account-id
+scripts/   smoke.mjs: live post-deploy race test
+.github/   workflows/deploy.yml: CI/CD
 ```

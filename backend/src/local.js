@@ -12,7 +12,6 @@ const DDB_PORT = Number(process.env.DDB_PORT || 4567);
 const PORT = Number(process.env.PORT || 3001);
 process.env.DDB_ENDPOINT ||= `http://127.0.0.1:${DDB_PORT}`;
 process.env.TABLE_NAME ||= 'BlanketRun';
-process.env.ADMIN_TOKEN ||= 'local-admin';
 
 export async function startLocalDb(port = DDB_PORT) {
   const { default: dynalite } = await import('dynalite');

@@ -8,8 +8,8 @@
     "dev": "node src/local.js",
     "test": "node --test test/*.test.js",
     "sam:build": "PATH=\"$PWD/node_modules/.bin:$PATH\" sam build",
-    "sam:deploy": "sam deploy --parameter-overrides AdminToken=$ADMIN_TOKEN AllowedOrigin=${ALLOWED_ORIGIN:-*}",
-    "seed:remote": "curl -fsS -X POST \"$API_URL/admin/reset\" -H \"x-admin-token: $ADMIN_TOKEN\" && echo"
+    "sam:deploy": "sam deploy",
+    "seed:remote": "aws lambda invoke --function-name \"$(aws cloudformation describe-stacks --stack-name blanket-run --query \\\"Stacks[0].Outputs[?OutputKey=='FunctionName'].OutputValue\\\" --output text)\" --cli-binary-format raw-in-base64-out --payload '{\"admin\":\"reset\"}' /dev/stdout"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.700.0",

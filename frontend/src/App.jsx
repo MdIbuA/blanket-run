@@ -145,7 +145,7 @@ export default function App() {
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>)}
       </div>
-      <footer>Built on AWS: API Gateway → Lambda → DynamoDB conditional writes · Hosted on Amplify</footer>
+      <footer>Built on AWS: API Gateway → Lambda → DynamoDB conditional writes · Served by CloudFront</footer>
     </div>
   );
 }

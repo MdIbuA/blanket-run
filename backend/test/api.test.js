@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 process.env.DDB_PORT = '4599';
 process.env.DDB_ENDPOINT = 'http://127.0.0.1:4599';
 process.env.TABLE_NAME = 'BlanketRunTest';
-process.env.ADMIN_TOKEN = 'test';
 
 const { startLocalDb, createTable } = await import('../src/local.js');
 const svc = await import('../src/service.js');
@@ -154,4 +153,12 @@ test('over-pledged need: only the latest claimer is rerouted, earlier ones keep 
   assert.equal(early.warnings.length, 0);
   assert.equal(late.warnings.length, 1);
   assert.equal(late.warnings[0].usable, 15);
+});
+
+test('admin seeding only via direct invoke, never over HTTP', async () => {
+  assert.equal((await call('POST', '/admin/reset')).status, 404);
+  assert.deepEqual(await handler({ admin: 'seed-if-empty' }), { seeded: false, reason: 'already has data' });
+  await svc.deleteAll();
+  assert.deepEqual(await handler({ admin: 'seed-if-empty' }), { seeded: true });
+  assert.deepEqual(await handler({ admin: 'reset' }), { seeded: true });
 });
