@@ -65,6 +65,15 @@ jobs:
           cache: npm
           cache-dependency-path: '**/package-lock.json'
 
+      - name: Show OIDC claims used by the AWS trust policy
+        if: steps.acct.outputs.skip != 'true'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const token = await core.getIDToken('sts.amazonaws.com');
+            const c = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+            core.notice(`OIDC sub=${c.sub} | aud=${c.aud} | ref=${c.ref}`);
+
       - uses: aws-actions/configure-aws-credentials@v5
         if: steps.acct.outputs.skip != 'true'
         with:
