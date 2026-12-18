@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Playwright screenshots written by SHOTS=1 npm run test:e2e
+e2e/screenshots/

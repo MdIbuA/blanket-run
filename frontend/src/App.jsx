@@ -1,151 +1,153 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, getVolunteer, newClaimId, saveVolunteer } from './api.js';
-import { bestNeedFor, byId, clock } from './lib.js';
-import { NameGate, Stats, MyRuns, NeedsBoard, PointsBoard, Feed, ConflictModal } from './volunteer.jsx';
-import { ShelterDesk, DonationDesk, RaceLab } from './desks.jsx';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { clearVolunteer, getVolunteer, saveVolunteer } from './lib/api.js';
+import { connectionState, useBoard } from './hooks/useBoard.js';
+import { useHashRoute, useMediaQuery, useNow, useOnline, useTheme } from './hooks/misc.js';
+import { ToastProvider, useToast } from './ui/toasts.jsx';
+import { Button, EmptyState, Skeleton } from './ui/primitives.jsx';
+import { ALL_ROUTES, AppShell, ConnectionBanner, IdentityDialog } from './shell/AppShell.jsx';
+import { OpsProvider } from './features/ops.jsx';
+import { Onboarding } from './features/onboarding/Onboarding.jsx';
+import { Overview } from './features/overview/Overview.jsx';
+import { NeedsBoard } from './features/needs/NeedsBoard.jsx';
+import { MyRuns } from './features/runs/MyRuns.jsx';
+import { ConflictDialog } from './features/runs/ConflictDialog.jsx';
+import { Stock } from './features/stock/Stock.jsx';
+import { ActivityPage } from './features/activity/Activity.jsx';
+import { CloudOff } from 'lucide-react';
 
-const POLL_MS = 4000;
-const TABS = [
-  ['volunteer', 'Volunteer'],
-  ['shelter', 'Shelter desk'],
-  ['donation', 'Donation desk'],
-  ['race', 'Race test'],
-];
+// Coordinator and insight screens are not on a volunteer's critical path:
+// split them out so the first load stays small on a phone.
+const ShelterDesk = lazy(() => import('./features/shelter/ShelterDesk.jsx').then((m) => ({ default: m.ShelterDesk })));
+const DonationDesk = lazy(() => import('./features/donations/DonationDesk.jsx').then((m) => ({ default: m.DonationDesk })));
+const Impact = lazy(() => import('./features/impact/Impact.jsx').then((m) => ({ default: m.Impact })));
+const RaceLab = lazy(() => import('./features/race/RaceLab.jsx').then((m) => ({ default: m.RaceLab })));
+
+const SCREENS = {
+  '/': Overview,
+  '/needs': NeedsBoard,
+  '/stock': Stock,
+  '/runs': MyRuns,
+  '/shelter': ShelterDesk,
+  '/donations': DonationDesk,
+  '/impact': Impact,
+  '/activity': ActivityPage,
+  '/race': RaceLab,
+};
 
 export default function App() {
+  return (
+    <ToastProvider>
+      <Root />
+    </ToastProvider>
+  );
+}
+
+function Root() {
   const [volunteer, setVolunteer] = useState(getVolunteer);
-  const [state, setState] = useState(null);
-  const [offline, setOffline] = useState(false);
-  const [tab, setTab] = useState('volunteer');
-  const [toasts, setToasts] = useState([]);
-  const [conflict, setConflict] = useState(null);
-  const [busy, setBusy] = useState(null); // id of the bundle being acted on
-  const offset = useRef(0); // server clock minus local clock
+  const [theme, setTheme] = useTheme();
 
-  const toast = useCallback((text, kind = 'info') => {
-    const id = Math.random();
-    setToasts((t) => [...t, { id, text, kind }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000);
-  }, []);
+  if (!volunteer) {
+    return <Onboarding onSave={(name) => setVolunteer(saveVolunteer(name))} />;
+  }
+  return <Workspace volunteer={volunteer} setVolunteer={setVolunteer} theme={theme} setTheme={setTheme} />;
+}
 
-  const refresh = useCallback(async () => {
-    try {
-      const s = await api('GET', '/state', null, { retries: 0 });
-      offset.current = s.serverTime - Date.now();
-      setState(s);
-      setOffline(false);
-    } catch {
-      setOffline(true);
-    }
-  }, []);
+function Workspace({ volunteer, setVolunteer, theme, setTheme }) {
+  const [route, navigate] = useHashRoute();
+  const board = useBoard({ identityKey: volunteer.id });
+  const online = useOnline();
+  const now = useNow(1000);
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
+  const [identityOpen, setIdentityOpen] = useState(false);
+  const { toast } = useToast();
+  const conn = connectionState(board, now, online);
 
+  const known = ALL_ROUTES.some((r) => r.path === route.path);
+  const Screen = SCREENS[route.path];
+  const current = ALL_ROUTES.find((r) => r.path === route.path);
+
+  // Title and focus follow the route, so screen readers hear the page change.
+  const first = useRef(true);
   useEffect(() => {
-    refresh();
-    const t = setInterval(() => document.visibilityState === 'visible' && refresh(), POLL_MS);
-    return () => clearInterval(t);
-  }, [refresh, volunteer]);
-
-  const now = () => Date.now() + offset.current;
-
-  async function act(bundleId, fn) {
-    setBusy(bundleId);
-    try {
-      await fn();
-    } catch (e) {
-      if (!(e instanceof ApiError)) throw e;
-      toast(e.message, 'error');
-    } finally {
-      setBusy(null);
-      refresh();
+    document.title = `${current?.label || 'Not found'} · Blanket Run`;
+    if (first.current) {
+      first.current = false;
+      return;
     }
-  }
+    window.scrollTo(0, 0);
+    document.getElementById('main')?.focus({ preventScroll: true });
+  }, [route.path, current?.label]);
 
-  async function claim(bundle, needId) {
-    const need = needId ? state.needs.find((n) => n.id === needId) : bestNeedFor(bundle, state);
-    setBusy(bundle.id);
-    try {
-      // One claimId per tap: if the network drops and api() retries, the
-      // server recognises the same claim instead of reporting a conflict.
-      await api('POST', `/bundles/${bundle.id}/claim`, { claimId: newClaimId(), needId: need?.id });
-      const point = state.points.find((p) => p.id === bundle.pointId);
-      const shelter = need && byId(state.shelters)[need.shelterId];
-      toast(`Claimed. Pick up at ${point?.name} by ${clock(now() + 90 * 60e3)}${shelter ? `, then take it to ${shelter.name}` : ''}.`, 'success');
-      setConflict(null);
-    } catch (e) {
-      if (!(e instanceof ApiError)) throw e;
-      if (e.code === 'ALREADY_CLAIMED' || e.code === 'ALREADY_DELIVERED') setConflict({ ...e.details, needId: need?.id });
-      else toast(e.message, 'error');
-    } finally {
-      setBusy(null);
-      refresh();
-    }
-  }
-
-  const actions = {
-    claim,
-    release: (b) => act(b.id, async () => { await api('POST', `/bundles/${b.id}/release`); toast('Put back in the pool for someone else.'); }),
-    pickup: (b) => act(b.id, async () => { await api('POST', `/bundles/${b.id}/pickup`); toast('Picked up. Drive safe in the fog.', 'success'); }),
-    deliver: (b, shelterId) => act(b.id, async () => {
-      await api('POST', `/bundles/${b.id}/deliver`, { shelterId });
-      toast('Delivered. Someone sleeps warmer tonight.', 'success');
-    }),
-  };
-
-  if (!volunteer) return <NameGate onSave={(n) => setVolunteer(saveVolunteer(n))} />;
+  const retry = useCallback(() => board.refresh({ force: true }), [board]);
+  const counts = { runs: board.data?.myRuns.length || 0 };
 
   return (
-    <div className="app">
-      <header className="top">
-        <div className="brand">
-          <span className="logo" aria-hidden>❄</span>
-          <div>
-            <h1>Blanket Run</h1>
-            <p>Donated winter wear, to the shelters that asked for it</p>
+    <OpsProvider board={board} online={online} volunteer={volunteer} navigate={navigate}>
+      <AppShell
+        route={route}
+        counts={counts}
+        volunteer={volunteer}
+        theme={theme}
+        setTheme={setTheme}
+        conn={conn}
+        receivedAt={board.receivedAt}
+        now={now}
+        onRetry={retry}
+        onIdentity={() => setIdentityOpen(true)}
+        isDesktop={isDesktop}
+      >
+        <ConnectionBanner conn={conn} receivedAt={board.receivedAt} now={now} onRetry={retry} />
+        {!board.data ? (
+          conn === 'unreachable' || conn === 'offline' ? (
+            <div className="page-pad">
+              <EmptyState icon={CloudOff} title="Can’t load the board" action={<Button onClick={retry}>Try again</Button>}>
+                {conn === 'offline' ? 'You’re offline. The board loads as soon as you reconnect.' : 'The server isn’t responding. We’ll keep trying every few seconds.'}
+              </EmptyState>
+            </div>
+          ) : (
+            <LoadingScreen />
+          )
+        ) : !known ? (
+          <div className="page-pad">
+            <EmptyState title="Page not found" action={<Button onClick={() => navigate('/')}>Go to overview</Button>}>
+              There’s nothing at this address.
+            </EmptyState>
           </div>
-        </div>
-        <div className="top-right">
-          <span className={`live ${offline ? 'off' : ''}`}>{offline ? 'Reconnecting…' : 'Live'}</span>
-          <button className="chip" onClick={() => { const n = prompt('Your name', volunteer.name); if (n?.trim()) setVolunteer(saveVolunteer(n)); }}>
-            {volunteer.name} ✎
-          </button>
-        </div>
-      </header>
+        ) : (
+          <Suspense fallback={<LoadingScreen />}>
+            <div className="page" key={route.path}>
+              <Screen route={route} />
+            </div>
+          </Suspense>
+        )}
+      </AppShell>
+      {board.data && <ConflictDialog />}
+      <IdentityDialog
+        open={identityOpen}
+        onClose={() => setIdentityOpen(false)}
+        volunteer={volunteer}
+        activeRuns={counts.runs}
+        onRename={(name) => {
+          setVolunteer(saveVolunteer(name));
+          toast('success', 'Name updated', 'New claims and deliveries use this name.');
+        }}
+        onSignOut={() => {
+          clearVolunteer();
+          setVolunteer(null);
+          navigate('/');
+        }}
+      />
+    </OpsProvider>
+  );
+}
 
-      <nav className="tabs" role="tablist">
-        {TABS.map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>
-        ))}
-      </nav>
-
-      {!state ? (
-        <div className="loading">{offline ? 'Cannot reach the server.' : 'Loading tonight’s board…'}</div>
-      ) : (
-        <main>
-          <Stats stats={state.stats} />
-          {tab === 'volunteer' && (
-            <>
-              <MyRuns state={state} now={now} busy={busy} actions={actions} />
-              <div className="grid">
-                <NeedsBoard state={state} busy={busy} onClaim={claim} />
-                <div className="stack">
-                  <PointsBoard state={state} busy={busy} onClaim={claim} volunteer={volunteer} />
-                  <Feed events={state.events} now={now} />
-                </div>
-              </div>
-            </>
-          )}
-          {tab === 'shelter' && <ShelterDesk state={state} refresh={refresh} toast={toast} now={now} />}
-          {tab === 'donation' && <DonationDesk state={state} refresh={refresh} toast={toast} />}
-          {tab === 'race' && <RaceLab state={state} refresh={refresh} />}
-        </main>
-      )}
-
-      {conflict && <ConflictModal conflict={conflict} state={state} busy={busy} onClaim={claim} onClose={() => setConflict(null)} />}
-
-      <div className="toasts" aria-live="polite">
-        {toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>)}
-      </div>
-      <footer>Built on AWS: API Gateway → Lambda → DynamoDB conditional writes · Served by CloudFront</footer>
+function LoadingScreen() {
+  return (
+    <div className="page" aria-busy="true" aria-live="polite">
+      <span className="sr-only">Loading the board…</span>
+      <Skeleton w="40%" h={30} r={6} />
+      <div className="kpis">{[0, 1, 2, 3].map((i) => <Skeleton key={i} h={92} r={10} />)}</div>
+      <Skeleton h={320} r={10} />
     </div>
   );
 }

@@ -6,7 +6,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Blanket Run · winter wear to night shelters</title>
     <meta name="description" content="Coordinate donated blankets and jackets to the night shelters that need them, without two volunteers ever chasing the same bag." />
-    <meta name="theme-color" content="#0b1424" />
+    <meta name="theme-color" content="#f5f6f8" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Apply the saved theme before first paint so there is no flash.
+      try {
+        var p = localStorage.getItem('blanketrun.theme') || 'system';
+        var t = p === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : p;
+        document.documentElement.dataset.theme = t;
+        if (t === 'dark') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0a0c0f');
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

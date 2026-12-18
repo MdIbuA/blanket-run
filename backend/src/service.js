@@ -85,6 +85,7 @@ export async function getState(volunteer, now = Date.now()) {
     && (b.status === STATUS.PICKED_UP || (b.status === STATUS.CLAIMED && b.leaseUntil >= now)));
 
   const live = bundles.filter((b) => b.status !== STATUS.DELIVERED);
+  const delivered = bundles.filter((b) => b.status === STATUS.DELIVERED);
   const stats = {
     itemsInStock: live.filter((b) => effectiveStatus(b, now) === STATUS.AVAILABLE).reduce((s, b) => s + b.qty, 0),
     itemsEnRoute: live.filter((b) => effectiveStatus(b, now) !== STATUS.AVAILABLE).reduce((s, b) => s + b.qty, 0),
@@ -104,7 +105,32 @@ export async function getState(volunteer, now = Date.now()) {
     warnings: runWarnings(mine, derived, shelters.map(strip), bundles, now),
     events: events.map(strip),
     stats,
+    // Additive fields (v2): real delivery history for "My runs" and the
+    // Impact view. Derived from DELIVERED bundles; nothing is stored twice.
+    myHistory: delivered
+      .filter((b) => volunteer && b.claimedBy === volunteer.id)
+      .sort((a, b) => (b.deliveredAt ?? 0) - (a.deliveredAt ?? 0))
+      .slice(0, 20)
+      .map((b) => publicBundle(b, now)),
+    contributors: contributorsFrom(delivered),
   };
+}
+
+function contributorsFrom(delivered) {
+  const by = new Map();
+  for (const b of delivered) {
+    const key = b.claimedBy || b.claimedByName;
+    if (!key) continue;
+    const c = by.get(key) || { name: b.claimedByName, deliveries: 0, items: 0, shelters: new Set(), lastAt: 0 };
+    c.deliveries += 1;
+    c.items += b.qty;
+    if (b.shelterId) c.shelters.add(b.shelterId);
+    c.lastAt = Math.max(c.lastAt, b.deliveredAt ?? 0);
+    by.set(key, c);
+  }
+  return [...by.entries()]
+    .map(([id, c]) => ({ id, name: c.name, deliveries: c.deliveries, items: c.items, shelters: c.shelters.size, lastAt: c.lastAt }))
+    .sort((a, b) => b.items - a.items || b.lastAt - a.lastAt);
 }
 
 export async function matchesForNeed(needId, now = Date.now()) {

@@ -98,6 +98,43 @@ Volunteers are identified by a name and a random id kept on the device (headers 
 
 ---
 
+## Frontend
+
+![Overview](docs/screenshots/overview.png)
+
+| | |
+|---|---|
+| ![Someone claimed it first](docs/screenshots/conflict.png) | ![Reroute after a shelter changes its request](docs/screenshots/reroute.png) |
+| ![Race lab](docs/screenshots/race-lab.png) | ![Dark theme](docs/screenshots/overview-dark.png) |
+
+<p><img src="docs/screenshots/mobile-needs.png" width="260" alt="Needs board on a phone"> <img src="docs/screenshots/mobile-overview.png" width="260" alt="Overview on a phone"></p>
+
+React 19 + Vite, no UI framework. Two runtime dependencies beyond React: `lucide-react` (icons, tree-shaken) and the self-hosted Geist variable font.
+
+**How it stays correct**
+- **Server-authoritative.** Every screen renders the last `GET /state` response. Nothing is shown as done until the server confirms it; there are no optimistic updates.
+- **Ordered refreshes.** Each `/state` request is numbered, and a response older than one already applied is dropped, so a slow poll can't overwrite the fresher refresh that follows a claim.
+- **One request per tap.** Mutations are keyed (`bundle:<id>`, `need:<id>`). A second tap on a pending key does nothing.
+- **Idempotent retries.** A claim gets one `claimId` per tap. Network failures are retried with the same body, so a lost response is recognised by the server as the same claim. Server answers (409, 400) are never retried.
+- **Offline-honest.** When offline, the last snapshot stays on screen with its timestamp, writes are refused before they're sent, and the board refreshes the moment the browser is back online.
+- **Clock-safe countdowns.** Lease timers use the server's clock (offset from `serverTime`), not the phone's.
+
+**Screens:** Overview (KPIs, next best action, priority list, coverage by item, live activity), Needs board (search, urgency/item filters, sort, ranked matching stock), My runs (lease countdown, pickup → deliver steps, reroute offers, delivery history), Stock, Shelter desk (edit with conflict recovery, post new requests), Donation desk, Impact, Activity log, Race lab (real concurrent claims with client-measured timings).
+
+**Design system** (`src/styles/tokens.css`): semantic colour tokens for light and dark (plus *System*), a 4px spacing scale, type scale with tabular numerals, radii, elevation and motion tokens (120–240ms; `prefers-reduced-motion` respected). Status colour is reserved: emerald = done, amber = in progress or warning, red = critical only.
+
+**Accessibility:** native `<dialog>` for modals (inert background, Esc, focus return), skip link, visible focus rings, live regions for toasts and claim confirmations, 44px touch targets on coarse pointers, all text at WCAG AA contrast in both themes.
+
+**Measured** (production build, local server with gzip):
+
+| | Result |
+|---|---|
+| Lighthouse, first visit, mobile preset | Performance 99 · Accessibility 100 · Best practices 100 (LCP 1.6 s, CLS 0.02, TBT 20 ms) |
+| Lighthouse, desktop preset | 100 · 100 · 100 |
+| Signed-in overview, 4× CPU + Fast 3G | LCP ≈ 1.5 s, CLS 0, slowest interaction 80 ms |
+| axe-core (WCAG 2.2 A/AA rules) | 0 violations on all 9 routes × light/dark × 1440/375px |
+| JS, initial (gzip) | 93 KB (+4 lazy chunks, 1–3 KB each, for coordinator and insight screens) |
+
 ## Run it locally (2 minutes, no AWS account)
 
 The local server runs the **exact same Lambda handler** against `dynalite`, an in-memory engine that speaks the DynamoDB API.
@@ -113,8 +150,12 @@ cd frontend && npm install && npm run dev     # UI on :5173, /api proxied to :30
 Open two browser windows with different names, and both tap *Claim* on the same bundle.
 
 ```bash
-cd backend && npm test                        # 11 tests, incl. the 25-way race
+cd backend && npm test                        # 12 API tests, incl. the 25-way race
+cd frontend && npm test                       # 42 unit + component tests (Vitest)
+cd frontend && npm run build && npm run test:e2e   # 14 real-browser flows + axe (Playwright)
 ```
+
+The e2e suite starts the local server itself and covers onboarding, claiming, a lost race with alternatives, double-tap protection, shelter edits that trigger a reroute, concurrent shelter edits, donations, offline/reconnect, themes, responsive navigation, keyboard focus, the race lab, and overflow checks at 320–2560px. `SHOTS=1` also saves screenshots.
 
 ## Deploy to AWS (automatic, from GitHub)
 
@@ -150,7 +191,7 @@ Manual deploy instead: `cd backend && npm ci && npm run sam:build && npm run sam
 ## Project layout
 ```
 backend/   template.yaml (SAM: API, DynamoDB, S3, CloudFront) · src/handler.js (router) · src/service.js (DynamoDB) · src/domain.js (pure rules) · test/
-frontend/  React + Vite · src/App.jsx · volunteer.jsx · desks.jsx (shelter, donation, race test)
+frontend/  React + Vite · src/lib (API client, selectors) · hooks (useBoard polling) · features/* (one folder per screen) · shell · ui · styles (tokens, components) · e2e/
 docs/      demo-script.md: the 3-minute video, shot by shot
 deploy/    bootstrap-aws.sh (one-time OIDC role) · aws-account-id
 scripts/   smoke.mjs: live post-deploy race test

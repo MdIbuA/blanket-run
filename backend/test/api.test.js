@@ -162,3 +162,18 @@ test('admin seeding only via direct invoke, never over HTTP', async () => {
   assert.deepEqual(await handler({ admin: 'seed-if-empty' }), { seeded: true });
   assert.deepEqual(await handler({ admin: 'reset' }), { seeded: true });
 });
+
+test('state includes my delivery history and contributor totals (derived from delivered bundles)', async () => {
+  const v = vol('hist');
+  await call('POST', '/bundles/b_rh1/claim', { v, body: { claimId: 'h1', needId: 'n_k_blanket' } });
+  await call('POST', '/bundles/b_rh1/pickup', { v });
+  await call('POST', '/bundles/b_rh1/deliver', { v, body: {} });
+  const s = (await call('GET', '/state', { v })).body;
+  assert.equal(s.myHistory.length, 1);
+  assert.equal(s.myHistory[0].id, 'b_rh1');
+  const me = s.contributors.find((c) => c.id === 'vol-hist');
+  assert.deepEqual([me.deliveries, me.items, me.shelters], [1, 18, 1]);
+  const aarav = s.contributors.find((c) => c.name === 'Aarav');
+  assert.equal(aarav.items, 40); // two seeded deliveries
+  assert.equal((await call('GET', '/state')).body.myHistory.length, 0); // anonymous
+});

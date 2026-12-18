@@ -38,9 +38,27 @@ jobs:
       - name: Backend tests
         working-directory: backend
         run: npm ci && npm test
-      - name: Frontend build
+      - name: Frontend lint, unit tests, build
         working-directory: frontend
-        run: npm ci && npm run build
+        run: npm ci && npm run lint && npm test && npm run build
+
+  # Real-browser tests (Playwright + axe) against the local server. Reported on
+  # every push but not a gate for deploy, so a browser flake can't block a release.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - name: Install
+        run: (cd backend && npm ci) && (cd frontend && npm ci && npx playwright install --with-deps chromium)
+      - name: Build and run e2e
+        working-directory: frontend
+        run: npm run build && npm run test:e2e
 
   deploy:
     needs: test
