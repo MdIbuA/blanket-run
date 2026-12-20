@@ -6,6 +6,8 @@
 
 **A live board that routes donated winter wear to the Delhi night shelters that asked for it, and makes sure only one volunteer ever drives to each bag.**
 
+[![Watch the demo](https://img.shields.io/badge/▶%20watch%20the%20demo-3%20min-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/CfESy-4wl60)
+&nbsp;
 [![Live demo](https://img.shields.io/badge/live%20demo-d38c56bmgvpt52.cloudfront.net-2563eb?style=for-the-badge)](https://d38c56bmgvpt52.cloudfront.net)
 &nbsp;
 [![Built for](https://img.shields.io/badge/WeMakeDevs%20×%20AWS-Winter%20Hacks%202026-f6c160?style=for-the-badge)](#)
@@ -18,9 +20,11 @@
 ![Tests](https://img.shields.io/badge/tests-104%20passing-2bb57a)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
-[Try it](#-try-it-in-60-seconds) · [The hard part](#-the-hard-part-and-how-its-solved) · [Architecture](#-architecture) · [Security](#-security) · [Run locally](#-run-it-locally) · [Deploy](#-deploy-to-aws)
+[Demo video](https://youtu.be/CfESy-4wl60) · [Try it](#-try-it-in-60-seconds) · [The hard part](#-the-hard-part-and-how-its-solved) · [Architecture](#-architecture) · [Security](#-security) · [Run locally](#-run-it-locally) · [Deploy](#-deploy-to-aws)
 
-<img src="docs/screenshots/overview-dark.png" alt="Blanket Run overview: tonight's operations" width="900">
+<a href="https://youtu.be/CfESy-4wl60"><img src="https://img.youtube.com/vi/CfESy-4wl60/maxresdefault.jpg" alt="Watch the Blanket Run demo video (3 min)" width="900"></a>
+
+<sub>▶ Click to watch the 3-minute demo · all app footage is real screen capture</sub>
 
 </div>
 
