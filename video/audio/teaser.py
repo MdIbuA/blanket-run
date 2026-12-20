@@ -13,7 +13,6 @@ segs = [
     (S('s03') - .3, E('s03') + 2.3),                          # the question + brand reveal
     (S('d05') - .2, at('d05', "Rohan isn't") - .1),          # the race: exactly one wins
     (at('d06', 'Within seconds') - .2, E('d06') + .35),      # reroute
-    (at('d08', 'Twenty claims') - .2, E('d08') + .4),        # 20 claims, 1 winner
     (S('c01') - .5, E('c01') + 1.8),                         # tagline
 ]
 X = .5
@@ -27,7 +26,7 @@ for n in range(1, len(segs)):
     fc.append(f'[{vl}][v{n}]xfade=transition=fade:duration={X}:offset={off:.3f}[vx{n}];[{al}][a{n}]acrossfade=d={X}[ax{n}]')
     vl, al = f'vx{n}', f'ax{n}'
 total = sum(b - a for a, b in segs) - X * (len(segs) - 1)
-fc.append(f'[{vl}]fade=t=in:d=.4,fade=t=out:st={total - .8:.3f}:d=.8[vo];[{al}]afade=t=in:d=.3,afade=t=out:st={total - .8:.3f}:d=.8[ao]')
+fc.append(f'[{vl}]fade=t=in:d=0.4,fade=t=out:st={total - .8:.3f}:d=0.8[vo];[{al}]afade=t=in:d=0.3,afade=t=out:st={total - .8:.3f}:d=0.8,loudnorm=I=-14:TP=-1.5,aresample=48000[ao]')
 subprocess.run(['ffmpeg', '-v', 'error', '-y', *inputs, '-filter_complex', ';'.join(fc), '-map', '[vo]', '-map', '[ao]',
                 '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k',
                 '-movflags', '+faststart', out], check=True)

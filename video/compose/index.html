@@ -202,8 +202,8 @@ function updateWin(W, t, keys) {
   const p = eio(prog(t, k.t, k.t + (k.move ?? .9)));
   let c = { z: lerp(prevCam.z, camOf(k).z, p), cx: lerp(prevCam.cx, camOf(k).cx, p), cy: lerp(prevCam.cy, camOf(k).cy, p) };
   // slow drift so stills never feel frozen
-  const drift = 1 + 0.012 * (t - k.t);
-  c.z *= Math.min(drift, 1.05);
+  const drift = 1 + 0.014 * (t - k.t);
+  c.z *= Math.min(drift, 1.09);
   const cs = camState(W, c);
   W.cam.style.transform = `translate(${cs.tx}px, ${cs.ty}px) scale(${cs.z})`;
   const toView = ([x, y]) => [x * cs.z + cs.tx, y * cs.z + cs.ty];
@@ -563,7 +563,11 @@ window.renderAt = async (t) => {
   for (const s of scenes) {
     const [a, b] = s.range; const on = t >= a && t < b;
     s.root.style.display = on ? 'block' : 'none';
-    if (on) s.update(s.ctx, t, s.range);
+    if (on) {
+      s.update(s.ctx, t, s.range);
+      // slow push-in on motion-graphics scenes so long voice holds never read as a still slide
+      if (!s.root.querySelector('.win, .badge-real')) { s.root.style.transformOrigin = '50% 50%'; s.root.style.transform = `scale(${1 + 0.045 * eio(prog(t, a, b))})`; }
+    }
   }
   document.getElementById('turb').setAttribute('seed', String(Math.floor(t * 30) % 97));
   const T = TL.total;
