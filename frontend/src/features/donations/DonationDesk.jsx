@@ -5,6 +5,7 @@ import { PageHeader } from '../../shell/AppShell.jsx';
 import { BundleStatus, Button, EmptyState, Field, ItemTag, Panel, Stepper, TableScroll } from '../../ui/primitives.jsx';
 import { byId } from '../../lib/domain.js';
 import { clock } from '../../lib/format.js';
+import { CoordinatorBadge, CoordinatorGate, allowedFor } from '../coordinator.jsx';
 
 function validate(form) {
   const e = {};
@@ -16,14 +17,28 @@ function validate(form) {
   return e;
 }
 
+const DESCRIPTION = 'Log donations as they arrive. One item type per bundle, so a volunteer can grab it and go.';
+
 export function DonationDesk({ route }) {
+  const { data } = useOps();
+  return (
+    <CoordinatorGate route={route} role="donation" description={DESCRIPTION} options={data.points}>
+      {(profile) => <DonationDeskFor route={route} profile={profile} />}
+    </CoordinatorGate>
+  );
+}
+
+function DonationDeskFor({ route, profile }) {
   const { data, createBundle, isPending, online } = useOps();
-  const [form, setForm] = useState(() => ({ pointId: localStorage.getItem('blanketrun.point') || data.points[0]?.id, itemType: 'blanket', qty: '10', note: '' }));
+  // Only the points this coordinator runs (all, for admins). The API enforces the same rule.
+  const myPoints = allowedFor(profile, 'donation', data.points);
+  const [form, setForm] = useState(() => ({ pointId: localStorage.getItem('blanketrun.point') || myPoints[0]?.id, itemType: 'blanket', qty: '10', note: '' }));
   const [touched, setTouched] = useState(false);
   const [last, setLast] = useState(null);
   const errors = validate(form);
   const points = byId(data.points);
-  const pointId = points[form.pointId] ? form.pointId : data.points[0]?.id;
+  const pointId = myPoints.some((p) => p.id === form.pointId) ? form.pointId : myPoints[0]?.id;
+
 
   const submit = async (e) => {
     e.preventDefault();
@@ -48,18 +63,27 @@ export function DonationDesk({ route }) {
     return row;
   }).filter((r) => r.available + r.claimed + r.transit > 0), [data]);
 
+  if (!pointId) {
+    return (
+      <>
+        <PageHeader route={route} description={DESCRIPTION} actions={<CoordinatorBadge profile={profile} />} />
+        <EmptyState icon={PackageOpen} title="No collection point on your account yet">Ask an admin to link your account to your collection point.</EmptyState>
+      </>
+    );
+  }
+
   const here = data.bundles.filter((b) => b.pointId === pointId && b.status !== 'PICKED_UP').sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
 
   return (
     <>
-      <PageHeader route={route} description="Log donations as they arrive. One item type per bundle, so a volunteer can grab it and go." />
+      <PageHeader route={route} description={DESCRIPTION} actions={<CoordinatorBadge profile={profile} />} />
       <div className="grid-1-1">
         <Panel title="Log a donation">
           <form className="stack-4" onSubmit={submit} noValidate>
             <Field label="Collection point">
               {(p) => (
                 <select {...p} className="input select" value={pointId} onChange={(e) => { localStorage.setItem('blanketrun.point', e.target.value); setForm({ ...form, pointId: e.target.value }); }}>
-                  {data.points.map((pt) => <option key={pt.id} value={pt.id}>{pt.name}</option>)}
+                  {myPoints.map((pt) => <option key={pt.id} value={pt.id}>{pt.name}</option>)}
                 </select>
               )}
             </Field>

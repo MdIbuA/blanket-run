@@ -4,16 +4,18 @@
 import * as svc from './service.js';
 import { seedData } from './seed.js';
 import { HttpError } from './errors.js';
+import { coordinatorFrom, publicCoordinator, requireCoordinator } from './auth.js';
+import { checkWriteRate } from './ratelimit.js';
 
 const CORS = {
   'access-control-allow-origin': process.env.ALLOWED_ORIGIN || '*',
-  'access-control-allow-headers': 'content-type,x-volunteer-id,x-volunteer-name',
+  'access-control-allow-headers': 'authorization,content-type,x-volunteer-id,x-volunteer-name',
   'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS',
 };
 
-const json = (statusCode, body) => ({
+const json = (statusCode, body, extra = {}) => ({
   statusCode,
-  headers: { 'content-type': 'application/json', ...CORS },
+  headers: { 'content-type': 'application/json', ...CORS, ...extra },
   body: JSON.stringify(body),
 });
 
@@ -28,9 +30,12 @@ function volunteerFrom(headers) {
 const routes = [
   ['GET', /^\/state$/, ({ volunteer }) => svc.getState(volunteer)],
   ['GET', /^\/needs\/([\w-]+)\/matches$/, ({ params }) => svc.matchesForNeed(params[0])],
-  ['POST', /^\/needs$/, ({ body, volunteer }) => svc.createNeed(body, volunteer)],
-  ['PATCH', /^\/needs\/([\w-]+)$/, ({ params, body, volunteer }) => svc.updateNeed(params[0], body, volunteer)],
-  ['POST', /^\/bundles$/, ({ body, volunteer }) => svc.createBundle(body, volunteer)],
+  ['GET', /^\/me$/, ({ actor }) => ({ coordinator: publicCoordinator(requireCoordinator(actor)) })],
+  // Coordinator routes: API Gateway's JWT authorizer guards them, and the
+  // service checks role and ownership again from the verified claims.
+  ['POST', /^\/needs$/, ({ body, actor }) => svc.createNeed(body, actor)],
+  ['PATCH', /^\/needs\/([\w-]+)$/, ({ params, body, actor }) => svc.updateNeed(params[0], body, actor)],
+  ['POST', /^\/bundles$/, ({ body, actor }) => svc.createBundle(body, actor)],
   ['POST', /^\/bundles\/([\w-]+)\/claim$/, ({ params, body, volunteer }) => svc.claimBundle(params[0], body, volunteer)],
   ['POST', /^\/bundles\/([\w-]+)\/release$/, ({ params, volunteer }) => svc.releaseBundle(params[0], volunteer)],
   ['POST', /^\/bundles\/([\w-]+)\/pickup$/, ({ params, volunteer }) => svc.pickupBundle(params[0], volunteer)],
@@ -73,11 +78,19 @@ export async function handler(event) {
     if (m !== method) continue;
     const match = path.match(re);
     if (!match) continue;
+    const volunteer = volunteerFrom(headers);
+    const actor = coordinatorFrom(event);
     try {
-      const result = await fn({ params: match.slice(1), body, headers, volunteer: volunteerFrom(headers) });
+      if (method !== 'GET') {
+        await checkWriteRate({ volunteerId: actor ? `c-${actor.sub}` : volunteer?.id, ip: event.requestContext?.http?.sourceIp });
+      }
+      const result = await fn({ params: match.slice(1), body, headers, volunteer, actor });
       return json(200, result);
     } catch (e) {
-      if (e instanceof HttpError) return json(e.status, { error: { code: e.code, message: e.message, ...e.details } });
+      if (e instanceof HttpError) {
+        const extra = e.details?.retryAfter ? { 'retry-after': String(e.details.retryAfter) } : {};
+        return json(e.status, { error: { code: e.code, message: e.message, ...e.details } }, extra);
+      }
       console.error(e);
       return json(500, { error: { code: 'INTERNAL', message: 'Something went wrong on our side' } });
     }

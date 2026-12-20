@@ -35,6 +35,14 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: '**/package-lock.json'
+      - uses: actions/setup-java@v4   # DynamoDB Local (transactions) for tests
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: backend/.dynamodb-local
+          key: dynamodb-local-${{ runner.os }}-v1
       - name: Backend tests
         working-directory: backend
         run: npm ci && npm test
@@ -54,6 +62,14 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: '**/package-lock.json'
+      - uses: actions/setup-java@v4   # DynamoDB Local (transactions) for tests
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: backend/.dynamodb-local
+          key: dynamodb-local-${{ runner.os }}-v1
       - name: Install
         run: (cd backend && npm ci) && (cd frontend && npm ci && npx playwright install --with-deps chromium)
       - name: Build and run e2e
@@ -113,7 +129,17 @@ jobs:
           npm ci
           export PATH="$PWD/node_modules/.bin:$PATH"
           sam build
-          sam deploy --no-confirm-changeset --no-fail-on-empty-changeset
+          # Least privilege: once deploy/bootstrap-aws.sh has created the
+          # CloudFormation execution role, resource changes run as that role
+          # (this OIDC role can only drive the stack, not create resources).
+          extra=()
+          if aws iam get-role --role-name blanket-run-cfn-exec >/dev/null 2>&1; then
+            extra=(--role-arn "arn:aws:iam::${{ steps.acct.outputs.id }}:role/blanket-run-cfn-exec"
+                   --parameter-overrides "FunctionPermissionsBoundary=arn:aws:iam::${{ steps.acct.outputs.id }}:policy/blanket-run-function-boundary")
+          else
+            echo "::warning::blanket-run-cfn-exec not found; deploying with this role's own permissions. Run deploy/bootstrap-aws.sh."
+          fi
+          sam deploy --no-confirm-changeset --no-fail-on-empty-changeset "${extra[@]}"
 
       - name: Read stack outputs
         if: steps.acct.outputs.skip != 'true'
@@ -125,6 +151,8 @@ jobs:
             echo "FUNCTION=$(out FunctionName)"
             echo "BUCKET=$(out SiteBucketName)"
             echo "DIST_ID=$(out DistributionId)"
+            echo "COGNITO_CLIENT_ID=$(out UserPoolClientId)"
+            echo "COGNITO_DOMAIN=$(out CognitoDomain)"
           } >> "$GITHUB_ENV"
 
       - name: Load demo data
@@ -140,7 +168,7 @@ jobs:
         working-directory: frontend
         run: |
           npm ci
-          VITE_API_URL="$API_URL" npm run build
+          VITE_API_URL="$API_URL" VITE_COGNITO_CLIENT_ID="$COGNITO_CLIENT_ID" VITE_COGNITO_DOMAIN="$COGNITO_DOMAIN" npm run build
           aws s3 sync dist "s3://$BUCKET" --delete --exclude index.html --cache-control "public,max-age=31536000,immutable"
           aws s3 cp dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"
           aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/index.html" "/" >/dev/null

@@ -7,7 +7,9 @@ import { ConflictDialog } from './runs/ConflictDialog.jsx';
 import { MyRuns } from './runs/MyRuns.jsx';
 import { ShelterDesk } from './shelter/ShelterDesk.jsx';
 import { Onboarding } from './onboarding/Onboarding.jsx';
+import { DonationDesk } from './donations/DonationDesk.jsx';
 import { board, jsonResponse } from '../test/fixtures.js';
+import { devSignIn } from '../lib/auth.js';
 
 const me = { id: 'v-me', name: 'Asha' };
 
@@ -97,6 +99,7 @@ describe('My runs', () => {
 
 describe('Shelter desk', () => {
   it('recovers inline when someone else saved the request first', async () => {
+    devSignIn({ name: 'Desk', role: 'shelter', ids: ['s1'] });
     localStorage.setItem('blanketrun.shelter', 's1');
     const data = board();
     const fetch = vi.fn().mockResolvedValue(jsonResponse(409, { error: {
@@ -111,10 +114,12 @@ describe('Shelter desk', () => {
     const alert = await screen.findByText('Someone else saved this request first');
     expect(alert).toBeTruthy();
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ requested: 50, urgency: 'critical', expectedVersion: 1 });
+    expect(fetch.mock.calls[0][1].headers.authorization).toMatch(/^Dev /);
     expect(screen.getByText('75')).toBeTruthy();
   });
 
   it('validates quantities before sending', async () => {
+    devSignIn({ name: 'Desk', role: 'shelter', ids: ['s1'] });
     localStorage.setItem('blanketrun.shelter', 's1');
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
@@ -123,6 +128,57 @@ describe('Shelter desk', () => {
     await userEvent.clear(qty);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('Coordinator access', () => {
+  it('anonymous visitors see a sign-in panel, not the editors', () => {
+    render(<Harness data={board()}><ShelterDesk route={{ path: '/shelter', params: {} }} /></Harness>);
+    expect(screen.getByRole('heading', { name: 'Coordinator sign-in' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Total needed' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+  });
+
+  it('dev sign-in unlocks only the coordinator’s own shelter', async () => {
+    const data = board();
+    render(<Harness data={data}><ShelterDesk route={{ path: '/shelter', params: {} }} /></Harness>);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your name' }), 'Priya');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Your shelter' }), data.shelters[1].id);
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    const pick = await screen.findByRole('combobox', { name: 'Shelter' });
+    expect([...pick.options].map((o) => o.value)).toEqual([data.shelters[1].id]);
+    expect(screen.getByText('Priya')).toBeTruthy();
+  });
+
+  it('a shelter coordinator is told the donation desk is not for them', () => {
+    devSignIn({ name: 'Desk', role: 'shelter', ids: ['s1'] });
+    render(<Harness data={board()}><DonationDesk route={{ path: '/donations', params: {} }} /></Harness>);
+    expect(screen.getByRole('heading', { name: 'This desk is for donation coordinators' })).toBeTruthy();
+  });
+
+  it('a rejected session (401) signs the coordinator out and says so', async () => {
+    devSignIn({ name: 'Desk', role: 'shelter', ids: ['s1'] });
+    localStorage.setItem('blanketrun.shelter', 's1');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(401, { message: 'Unauthorized' })));
+    render(<Harness data={board()}><ShelterDesk route={{ path: '/shelter', params: {} }} /></Harness>);
+    const qty = screen.getByRole('textbox', { name: 'Total needed' });
+    await userEvent.clear(qty);
+    await userEvent.type(qty, '5');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Coordinator sign-in needed');
+    await screen.findByRole('heading', { name: 'Coordinator sign-in' });
+  });
+});
+
+describe('Claim limit', () => {
+  it('explains the three-run limit instead of a generic failure', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(409, { error: {
+      code: 'CLAIM_LIMIT', message: 'You already have 3 active runs. Deliver or release one before claiming another.', limit: 3, activeBundleIds: ['a', 'b', 'c'],
+    } })));
+    render(<Harness data={board()}><ClaimButton bundleId="b1" /></Harness>);
+    await userEvent.click(screen.getByRole('button', { name: 'claim it' }));
+    await screen.findByText('You already have 3 active runs');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

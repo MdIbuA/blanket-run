@@ -5,6 +5,7 @@ import { PageHeader } from '../../shell/AppShell.jsx';
 import { BundleStatus, Button, CoverageBar, CoverageLegend, EmptyState, Field, ItemTag, Panel, Stepper, UrgencyBadge } from '../../ui/primitives.jsx';
 import { URGENCY } from '../../lib/domain.js';
 import { clock } from '../../lib/format.js';
+import { CoordinatorBadge, CoordinatorGate, allowedFor } from '../coordinator.jsx';
 
 const SHELTER_KEY = 'blanketrun.shelter';
 
@@ -116,13 +117,33 @@ function NewNeed({ shelterId, itemTypes }) {
   );
 }
 
+const DESCRIPTION = 'Post what your shelter needs tonight and adjust it as beds fill. Changes reach volunteers within seconds.';
+
 export function ShelterDesk({ route }) {
   const { data } = useOps();
-  const [shelterId, setShelterId] = useState(() => {
-    const saved = localStorage.getItem(SHELTER_KEY);
-    return data.shelters.some((s) => s.id === saved) ? saved : data.shelters[0]?.id;
-  });
+  return (
+    <CoordinatorGate route={route} role="shelter" description={DESCRIPTION} options={data.shelters}>
+      {(profile) => <ShelterDeskFor route={route} profile={profile} />}
+    </CoordinatorGate>
+  );
+}
+
+function ShelterDeskFor({ route, profile }) {
+  const { data } = useOps();
+  // Only the shelters this coordinator manages (all, for admins). The API enforces the same rule.
+  const shelters = allowedFor(profile, 'shelter', data.shelters);
+  const [picked, setShelterId] = useState(() => localStorage.getItem(SHELTER_KEY));
+  const shelterId = shelters.some((s) => s.id === picked) ? picked : shelters[0]?.id;
   useEffect(() => { if (shelterId) localStorage.setItem(SHELTER_KEY, shelterId); }, [shelterId]);
+
+  if (!shelterId) {
+    return (
+      <>
+        <PageHeader route={route} description={DESCRIPTION} actions={<CoordinatorBadge profile={profile} />} />
+        <EmptyState icon={Bed} title="No shelter on your account yet">Ask an admin to link your account to your shelter.</EmptyState>
+      </>
+    );
+  }
 
   const shelter = data.shelters.find((s) => s.id === shelterId);
   const needs = data.needs.filter((n) => n.shelterId === shelterId);
@@ -134,14 +155,17 @@ export function ShelterDesk({ route }) {
     <>
       <PageHeader
         route={route}
-        description="Post what your shelter needs tonight and adjust it as beds fill. Changes reach volunteers within seconds."
+        description={DESCRIPTION}
         actions={(
-          <label className="select-wrap shelter-pick">
-            <span className="sr-only">Shelter</span>
-            <select className="input select" value={shelterId} onChange={(e) => setShelterId(e.target.value)}>
-              {data.shelters.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>
+          <>
+            <CoordinatorBadge profile={profile} />
+            <label className="select-wrap shelter-pick">
+              <span className="sr-only">Shelter</span>
+              <select className="input select" value={shelterId} onChange={(e) => setShelterId(e.target.value)}>
+                {shelters.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>
+          </>
         )}
       />
 

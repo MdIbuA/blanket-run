@@ -8,6 +8,11 @@ import './styles/components.css';
 import './styles/shell.css';
 import './styles/screens.css';
 import App from './App.jsx';
+import { completeSignIn } from './lib/auth.js';
+
+// Finish a Cognito sign-in redirect (if this load is one) before the first render.
+const signInError = await completeSignIn();
+if (signInError) sessionStorage.setItem('blanketrun.signinError', signInError);
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
