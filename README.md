@@ -1,145 +1,218 @@
+<div align="center">
+
 # ❄ Blanket Run
 
-**Donated winter wear, to the night shelters that asked for it, without two volunteers ever driving to the same bag.**
+### Every blanket has a destination.
 
-Every Delhi winter, people donate blankets and jackets to drop-off points, and night shelters post what they're short of. Volunteers coordinate the run in WhatsApp groups. That breaks in predictable ways:
+**A live board that routes donated winter wear to the Delhi night shelters that asked for it, and makes sure only one volunteer ever drives to each bag.**
 
-- Two volunteers turn up for the same bag, and one of them has wasted an hour in the fog.
-- Someone says "I'll take it" and never shows, so the bag sits there all night.
-- A shelter fills up, but the driver already on the road doesn't find out until they get there.
+[![Live demo](https://img.shields.io/badge/live%20demo-d38c56bmgvpt52.cloudfront.net-2563eb?style=for-the-badge)](https://d38c56bmgvpt52.cloudfront.net)
+&nbsp;
+[![Built for](https://img.shields.io/badge/WeMakeDevs%20×%20AWS-Winter%20Hacks%202026-f6c160?style=for-the-badge)](#)
 
-Blanket Run is a shared live board for one evening's runs. Donation desks log bundles, shelters post and edit what they need, and volunteers claim a bundle, pick it up and drop it off, all on one screen that stays in sync.
+![AWS Lambda](https://img.shields.io/badge/AWS-Lambda-FF9900?logo=awslambda&logoColor=white)
+![DynamoDB](https://img.shields.io/badge/Amazon-DynamoDB-4053D6?logo=amazondynamodb&logoColor=white)
+![Cognito](https://img.shields.io/badge/Amazon-Cognito-DD344C?logo=amazonaws&logoColor=white)
+![CloudFront](https://img.shields.io/badge/Amazon-CloudFront-8C4FFF?logo=amazonaws&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-104%20passing-2bb57a)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
-> Built for **WeMakeDevs × AWS Winter Hacks 2026** · Theme: make winter easier for someone.
+[Try it](#-try-it-in-60-seconds) · [The hard part](#-the-hard-part-and-how-its-solved) · [Architecture](#-architecture) · [Security](#-security) · [Run locally](#-run-it-locally) · [Deploy](#-deploy-to-aws)
+
+<img src="docs/screenshots/overview-dark.png" alt="Blanket Run overview: tonight's operations" width="900">
+
+</div>
 
 ---
 
-## The hard part, and how it's solved
+## 💡 The problem
+
+Every Delhi winter, people donate blankets and jackets at drop-off points, and night shelters post what they're short of. The runs between them are coordinated in WhatsApp groups, and that breaks in predictable ways:
+
+- 🚗 **Two volunteers drive to the same bag.** One of them has wasted an hour in the fog.
+- 👻 **"I'll take it," and nobody shows.** The bag sits there all night.
+- 🏠 **A shelter fills up, but the driver on the road doesn't know** until they get there.
+- 📭 **Another request goes unanswered.** The blankets existed; the coordination didn't.
+
+**Blanket Run** is one shared, live board for an evening's runs:
+
+| Who | Does what |
+|---|---|
+| 🧺 **Donation desks** | Log bundles as they arrive (*24 blankets, washed, double-bed size*) |
+| 🏠 **Shelter desks** | Post tonight's needs and change them as beds fill up |
+| 🚗 **Volunteers** | See the most urgent need, claim the nearest matching bundle, pick it up, deliver it |
+
+> Built for **WeMakeDevs × AWS Winter Hacks 2026**. It's a working prototype, deployed on AWS, and hasn't been used by a shelter yet.
+
+---
+
+## 🚀 Try it in 60 seconds
+
+1. Open **[d38c56bmgvpt52.cloudfront.net](https://d38c56bmgvpt52.cloudfront.net)** and enter any name (volunteers don't sign up).
+2. **Needs board** → *Find stock* on a critical request → **Claim**. A 90-minute lease starts in **My runs**.
+3. **See the race:** open the site in a second browser (or a private window) with another name, and both tap *Claim* on the same bundle. One wins; the other is offered the next best bundles.
+4. **Insights → Race lab:** fire up to 50 simultaneous claims at one bundle against the real API and DynamoDB. Expect **1 accepted, the rest rejected, 0 double bookings.**
+
+The shelter and donation desks are for coordinators only (Amazon Cognito, admin-created accounts).
+
+---
+
+## 🧠 The hard part, and how it's solved
+
+<table>
+<tr><td width="50%">
+
+**Someone claimed this first**<br>
+<img src="docs/screenshots/conflict.png" alt="Conflict dialog with next best bundles">
+
+</td><td width="50%">
+
+**A shelter changed its request mid-delivery**<br>
+<img src="docs/screenshots/reroute.png" alt="Reroute offer after a shelter lowers its request">
+
+</td></tr>
+</table>
 
 ### 1. Two volunteers claim the same bundle at the same moment
-A claim is **one DynamoDB conditional write** on the bundle item:
+A claim is a **DynamoDB conditional write** on the bundle:
 
 ```
-SET status = CLAIMED, claimedBy = :me, leaseUntil = :now + 90min, ...
+SET status = CLAIMED, claimedBy = :me, leaseUntil = :now + 90min, slotIdx = :slot, ...
 IF  status = AVAILABLE
- OR (status = CLAIMED AND leaseUntil < :now)                      -- the claimer never showed up
- OR (status = CLAIMED AND claimedBy = :me AND claimId = :claimId) -- my own retry
+ OR (status = CLAIMED AND leaseUntil < :now)                                  -- the claimer never showed up
+ OR (status = CLAIMED AND claimedBy = :me AND claimId = :cid AND slotIdx = :slot) -- my own retry
 ```
 
-DynamoDB checks the condition and applies the update atomically on that one item. There's no gap between reading and writing for a race to slip through, so there are no locks, no transactions and no queue. The losing volunteer gets a `409`, plus the **next best bundles** ranked by item type, distance and size fit, so they never hit a dead end.
+DynamoDB evaluates the condition and applies the write atomically, so there's no gap between reading and writing for a race to slip through, and no locks. The loser gets `409 ALREADY_CLAIMED` plus the **next best bundles** (ranked by item, distance and size fit), so nobody hits a dead end.
 
-The test suite fires **25 simultaneous claims** at one bundle and asserts exactly one winner. The in-app **Race test** tab does the same live for the demo.
+### 2. Nobody hoards: at most three active runs per volunteer
+"Count my claims, then claim if < 3" is itself a race. Instead, each volunteer has three **slot items**, and the bundle write and the slot write commit together in **one `TransactWriteItems`**. Fire 25 claims at once from one volunteer and exactly three succeed. Contended slots are retried with jittered backoff (then `503 BUSY`), and drifted slots self-repair.
 
-### 2. "I'll take it" and then nothing
-Every claim is a **90-minute lease**. If it runs out before pickup, the bundle quietly goes back to available. No cron job is needed, because the lease check is part of the claim condition itself. Once a bundle is picked up, the lease is dropped: it's in someone's hands.
+### 3. "I'll take it" and then nothing
+Every claim is a **90-minute lease**. If it runs out before pickup, the bundle is claimable again. No cron job is needed, because lease expiry is part of the claim condition itself.
 
-### 3. Flaky mobile network on a winter night
-Each tap of *Claim* generates a `claimId`. If the response is lost and the client retries, the server sees the same `claimId` and replies `200 (replay)` instead of a false "someone else claimed this". Every other transition is guarded by the current state (`PICKED_UP` only from `CLAIMED`, and only by the claimer), so retries are safe there too.
+### 4. Flaky mobile network on a winter night
+Each tap generates a `claimId`. If the response is lost and the phone retries, the server recognises the same claim and replies `200 (replay)` instead of a false "someone else took it". Every other step is guarded by state: only the claimer can pick up, and only a picked-up bundle can be delivered.
 
-### 4. A shelter's needs change mid-route
-A need stores only what was **requested**. "Delivered" and "on the way" are **calculated from the bundles every time**, so no counter can drift when a claim expires or is released, or when a write fails halfway.
+### 5. A shelter's needs change mid-route
+A need stores only what was **requested**. "Delivered" and "on the way" are **calculated from the bundles every time**, so no counter can drift. When a shelter lowers its number, the earliest claimers keep their slot; only the latest are warned, each with the **nearest shelters that still need that item**. One tap delivers there instead. Two coordinators editing the same need are handled with **optimistic locking** (`version`).
 
-When a shelter lowers its number, drivers who claimed first keep their spot (those already on the road come first, then by claim time). Only the **latest** claims get a warning, each with the nearest shelters that still need that item. If every driver were told to turn around, the shelter would end up short. Delivering somewhere else counts against that shelter's need automatically.
-
-Two shelter coordinators editing the same need is handled with **optimistic locking** (`version`): the stale save gets a `409` and the latest numbers back.
+> **Proof, not promises:** the test suite fires **25 simultaneous claims** at one bundle and asserts exactly one winner. Every production deploy runs a **live smoke test** that fires 10 concurrent claims at the real DynamoDB table and requires exactly one winner, or the pipeline fails.
 
 ---
 
-## Architecture
+## 🏗 Architecture
 
 ```mermaid
 flowchart LR
-  subgraph Phone["Volunteer / shelter / donation desk (browser)"]
-    UI["React SPA<br/>polls /state every 4s"]
+  subgraph Client["Browser: volunteer · shelter desk · donation desk"]
+    UI["React 19 SPA<br/>polls /state every 4 s"]
   end
-  UI -- HTTPS --> CF["CloudFront<br/>CDN, HTTPS"] --> S3[("S3<br/>private bucket, OAC")]
-  UI -- "REST (JSON)" --> APIGW["API Gateway<br/>HTTP API, CORS, throttling"]
-  APIGW --> L["Lambda (Node.js 22, arm64)<br/>router → service → domain"]
-  L -- "conditional writes<br/>consistent reads" --> DDB[("DynamoDB<br/>single table, on-demand<br/>TTL on activity feed")]
-  L -. logs/traces .-> CW["CloudWatch + X-Ray"]
+  UI -- HTTPS --> CF["CloudFront<br/>HTTPS · caching · OAC"] --> S3[("S3<br/>private bucket")]
+  UI -- "Cognito hosted UI<br/>(PKCE, coordinators only)" --> COG["Amazon Cognito<br/>user pool + groups"]
+  UI -- "REST / JSON" --> APIGW["API Gateway HTTP API<br/>JWT authorizer · throttling"]
+  COG -. "ID token (JWT)" .-> APIGW
+  APIGW --> L["Lambda · Node.js 22 · arm64<br/>router → service → domain"]
+  L -- "conditional writes<br/>transactions · consistent reads" --> DDB[("DynamoDB<br/>single table · on-demand<br/>TTL · PITR")]
+  L -. logs / traces .-> CW["CloudWatch + X-Ray"]
+  GH["GitHub Actions<br/>OIDC, no stored keys"] -- "sam deploy" --> CFN["CloudFormation (SAM)"]
 ```
 
-| AWS service | What it does here |
+| AWS service | Role in Blanket Run |
 |---|---|
-| **DynamoDB** | Single table (`pk` = entity type, `sk` = id). Conditional writes give us atomic claims and optimistic locking. TTL clears the activity feed after 24h. On-demand billing, point-in-time recovery on. |
-| **Lambda** | One function with a small router (one cold-start path, one deploy unit). Business rules live in `domain.js` as pure functions. |
-| **API Gateway (HTTP API)** | CORS, route throttling (50 rps, burst 100), $1/million requests. |
-| **CloudFront + S3** | Serves the React app over HTTPS from a private bucket (Origin Access Control). Hashed assets are cached for a year; `index.html` is never cached, so deploys show up immediately. |
-| **IAM + GitHub OIDC** | CI deploys with short-lived credentials pinned to this repo's `main` branch. No stored keys. |
-| **CloudWatch / X-Ray** | Logs (7-day retention) and tracing on the function. |
-| **SAM / CloudFormation** | The whole stack (API, data, web hosting) is `template.yaml`: one `sam deploy`. Demo data is loaded by invoking the Lambda directly, so IAM is the auth and there is no admin endpoint on the public API. |
+| **DynamoDB** | Single table (`pk` = entity type, `sk` = id). Conditional writes for atomic claims, transactions for the claim limit, optimistic locking for needs, TTL for the activity feed and rate-limit counters, point-in-time recovery. On-demand. |
+| **Lambda** | One function with a small router: one cold-start path, one deploy unit. Business rules are pure functions in `domain.js`. |
+| **API Gateway (HTTP API)** | JWT authorizer on coordinator routes, CORS, throttling (50 rps, burst 100). |
+| **Cognito** | Coordinator accounts (admin-created only), groups `admins` / `shelter-coordinators` / `donation-coordinators`, and immutable `custom:shelter_ids` / `custom:point_ids`. |
+| **CloudFront + S3** | Serves the app over HTTPS from a private bucket (Origin Access Control). Hashed assets are cached for a year; `index.html` is never cached. |
+| **IAM** | GitHub OIDC deploy role with a scoped policy, a separate CloudFormation execution role, and a permissions boundary on the function role. |
+| **CloudWatch / X-Ray** | Logs (7-day retention) and active tracing. |
+| **SAM / CloudFormation** | The whole stack is one `template.yaml`. |
 
-Everything fits in the AWS Free Tier.
+Everything fits in the AWS Free Tier at hackathon scale.
 
-### Data model
+<details>
+<summary><b>Data model and API</b></summary>
 
 | pk | sk | Holds |
 |---|---|---|
-| `BUNDLE` | `b_…` | itemType, qty, pointId, **status**, claimedBy, claimId, leaseUntil, needId, shelterId, version |
-| `NEED` | `n_…` | shelterId, itemType, **requested**, urgency, version (delivered/pledged are calculated from bundles) |
-| `POINT` | `p_…` | collection point name, location, hours |
-| `SHELTER` | `s_…` | shelter name, location, capacity |
-| `EVENT` | `<ts>#<rand>` | activity feed line, `expiresAt` TTL |
+| `BUNDLE` | `b_…` | itemType, qty, pointId, **status**, claimedBy, claimId, leaseUntil, slotIdx, needId, shelterId, version |
+| `NEED` | `n_…` | shelterId, itemType, **requested**, urgency, version (delivered and pledged are calculated) |
+| `VSLOT` | `<volunteerId>#0..2` | the volunteer's active claim slots |
+| `POINT` / `SHELTER` | `p_…` / `s_…` | name, location, hours / capacity |
+| `EVENT` | `<ts>#<rand>` | activity feed, `expiresAt` TTL |
+| `RATE` | `<scope>#<key>#<minute>` | per-minute write counters, TTL |
 
-Bundle lifecycle: `AVAILABLE → CLAIMED (90-min lease) → PICKED_UP → DELIVERED`. Release goes back to `AVAILABLE`; an expired lease counts as `AVAILABLE`.
+Bundle lifecycle: `AVAILABLE → CLAIMED (90-min lease) → PICKED_UP → DELIVERED`. Release goes back to `AVAILABLE`; an expired lease counts as available.
 
-### API
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET | `/state` | — | Everything one screen needs: needs, bundles, your runs, reroute warnings, feed, stats |
+| GET | `/needs/{id}/matches` | — | Bundles ranked for a need |
+| POST | `/bundles/{id}/claim` | volunteer | `{ claimId, needId? }` → `409 ALREADY_CLAIMED` (with `alternatives`) or `409 CLAIM_LIMIT` |
+| POST | `/bundles/{id}/pickup` · `release` · `deliver` | volunteer (claimer) | `deliver` takes an optional `shelterId` for reroutes |
+| GET | `/me` | Cognito JWT | The signed-in coordinator |
+| POST | `/needs` · PATCH `/needs/{id}` | Cognito JWT, own shelter | PATCH needs `expectedVersion` (`409 STALE_NEED`) |
+| POST | `/bundles` | Cognito JWT, own point | Log a donation |
 
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/state` | Everything one screen needs: needs (calculated), bundles, your runs, reroute warnings, feed, stats |
-| GET | `/needs/{id}/matches` | Bundles ranked for a need |
-| POST | `/bundles` | Log a donation |
-| POST | `/bundles/{id}/claim` | `{ claimId, needId? }`. `409 ALREADY_CLAIMED` includes `alternatives` |
-| POST | `/bundles/{id}/pickup` · `/release` · `/deliver` | Only the claimer; `deliver` takes an optional `shelterId` for reroutes |
-| POST | `/needs` · PATCH `/needs/{id}` | PATCH needs `expectedVersion` (`409 STALE_NEED` if it's out of date) |
+All writes are rate-limited (30/min per volunteer, 120/min per IP) and return `429` with `Retry-After`.
 
-Volunteers are identified by a name and a random id kept on the device (headers `x-volunteer-id` / `x-volunteer-name`). See *What's next* for Cognito.
+</details>
 
 ---
 
-## Frontend
+## 🔐 Security
 
-![Overview](docs/screenshots/overview.png)
+- **Coordinators authenticate with Cognito** (hosted UI, authorization code + PKCE, no client secret). API Gateway verifies the JWT, the Lambda checks the claims again, and **ownership is checked against the stored record** (a shelter desk can only edit its own shelter, pinned in the write condition).
+- **Users can't grant themselves access**: custom attributes aren't writable by the app client, and self sign-up is off.
+- **Volunteers stay anonymous** (a device id), protected by the claim limit and per-minute rate limits.
+- **Least-privilege CI/CD**: short-lived OIDC credentials, a scoped deploy policy, a separate CloudFormation execution role, and a permissions boundary. No AWS keys in GitHub.
+
+Full design, costs and rollback: [`docs/SECURITY.md`](docs/SECURITY.md).
+
+---
+
+## 🎨 Frontend
 
 | | |
 |---|---|
-| ![Someone claimed it first](docs/screenshots/conflict.png) | ![Reroute after a shelter changes its request](docs/screenshots/reroute.png) |
-| ![Race lab](docs/screenshots/race-lab.png) | ![Dark theme](docs/screenshots/overview-dark.png) |
+| ![Race lab](docs/screenshots/race-lab.png) | ![Light theme overview](docs/screenshots/overview.png) |
 
-<p><img src="docs/screenshots/mobile-needs.png" width="260" alt="Needs board on a phone"> <img src="docs/screenshots/mobile-overview.png" width="260" alt="Overview on a phone"></p>
+<p align="center"><img src="docs/screenshots/mobile-needs.png" width="240" alt="Needs board on a phone"> &nbsp; <img src="docs/screenshots/mobile-overview.png" width="240" alt="Overview on a phone"></p>
 
-React 19 + Vite, no UI framework. Two runtime dependencies beyond React: `lucide-react` (icons, tree-shaken) and the self-hosted Geist variable font.
+React 19 + Vite, no UI framework, two runtime dependencies beyond React (`lucide-react` and the self-hosted Geist font).
 
-**How it stays correct**
-- **Server-authoritative.** Every screen renders the last `GET /state` response. Nothing is shown as done until the server confirms it; there are no optimistic updates.
-- **Ordered refreshes.** Each `/state` request is numbered, and a response older than one already applied is dropped, so a slow poll can't overwrite the fresher refresh that follows a claim.
-- **One request per tap.** Mutations are keyed (`bundle:<id>`, `need:<id>`). A second tap on a pending key does nothing.
-- **Idempotent retries.** A claim gets one `claimId` per tap. Network failures are retried with the same body, so a lost response is recognised by the server as the same claim. Server answers (409, 400) are never retried.
-- **Offline-honest.** When offline, the last snapshot stays on screen with its timestamp, writes are refused before they're sent, and the board refreshes the moment the browser is back online.
-- **Clock-safe countdowns.** Lease timers use the server's clock (offset from `serverTime`), not the phone's.
+- **Server-authoritative:** nothing is shown as done until the server confirms it. There are no optimistic updates that could lie about a race.
+- **Ordered refreshes:** stale `/state` responses are dropped, so a slow poll can't overwrite a fresher one.
+- **One request per tap:** double taps are ignored, and retries reuse the same `claimId`.
+- **Offline-honest:** the last snapshot stays on screen with its timestamp, and writes are refused until the browser is back online.
+- **Clock-safe countdowns:** lease timers use the server's clock.
+- **Accessible:** native `<dialog>`, skip link, focus management, live regions, 44 px touch targets, WCAG AA contrast in light and dark.
 
-**Screens:** Overview (KPIs, next best action, priority list, coverage by item, live activity), Needs board (search, urgency/item filters, sort, ranked matching stock), My runs (lease countdown, pickup → deliver steps, reroute offers, delivery history), Stock, Shelter desk (edit with conflict recovery, post new requests), Donation desk, Impact, Activity log, Race lab (real concurrent claims with client-measured timings).
-
-**Design system** (`src/styles/tokens.css`): semantic colour tokens for light and dark (plus *System*), a 4px spacing scale, type scale with tabular numerals, radii, elevation and motion tokens (120–240ms; `prefers-reduced-motion` respected). Status colour is reserved: emerald = done, amber = in progress or warning, red = critical only.
-
-**Accessibility:** native `<dialog>` for modals (inert background, Esc, focus return), skip link, visible focus rings, live regions for toasts and claim confirmations, 44px touch targets on coarse pointers, all text at WCAG AA contrast in both themes.
-
-**Measured** (production build, local server with gzip):
-
-| | Result |
+| Measured (production build) | Result |
 |---|---|
-| Lighthouse, first visit, mobile preset | Performance 99 · Accessibility 100 · Best practices 100 (LCP 1.6 s, CLS 0.02, TBT 20 ms) |
-| Lighthouse, desktop preset | 100 · 100 · 100 |
-| Signed-in overview, 4× CPU + Fast 3G | LCP ≈ 1.5 s, CLS 0, slowest interaction 80 ms |
-| axe-core (WCAG 2.2 A/AA rules) | 0 violations on all 9 routes × light/dark × 1440/375px |
-| JS, initial (gzip) | 93 KB (+4 lazy chunks, 1–3 KB each, for coordinator and insight screens) |
+| Lighthouse, mobile | Performance 99 · Accessibility 100 · Best practices 100 |
+| Lighthouse, desktop | 100 · 100 · 100 |
+| axe-core (WCAG 2.2 A/AA) | 0 violations on 9 routes × light/dark × desktop/mobile |
+| Initial JS (gzip) | 93 KB |
 
-## Run it locally (2 minutes, no AWS account)
+---
 
-The local server runs the **exact same Lambda handler** against AWS's official **DynamoDB Local** in memory (it implements the transactions the claim limit relies on). It needs **Java 17+**; the first run downloads the jar into `backend/.dynamodb-local/` and checks its SHA-256 against the checksum AWS publishes.
+## 🧪 Tests
 
-Shelter and Donation desks need a coordinator. Locally, their sign-in panel offers a **dev sign-in** (pick a name and your shelter or point); deployed builds use Amazon Cognito instead. Volunteers never sign in.
+| Suite | Count | What it covers |
+|---|---|---|
+| Backend (`node --test`, DynamoDB Local) | 41 | Races (25 concurrent claims), the 3-claim limit under concurrency, replays, leases, reroutes, Cognito authorization and ownership, rate limiting |
+| Frontend (Vitest) | 47 | Components, selectors, the API client, coordinator gating |
+| End-to-end (Playwright + axe) | 16 | Real-browser flows: a lost race with alternatives, double-tap protection, reroute, concurrent shelter edits, offline/reconnect, themes, keyboard, overflow from 320 to 2560 px |
+| Live smoke test (every deploy) | 1 | 10 concurrent claims on production DynamoDB → exactly 1 winner; anonymous write → 401 |
+
+---
+
+## 💻 Run it locally
+
+The local server runs the **exact same Lambda handler** against AWS's official **DynamoDB Local** (in memory). It needs **Node 22** and **Java 17+**; the DynamoDB Local jar is downloaded on first run and checked against AWS's published SHA-256.
 
 ```bash
 cd backend && npm install && npm run dev      # API on :3001 with demo data
@@ -149,53 +222,51 @@ cd backend && npm install && npm run dev      # API on :3001 with demo data
 cd frontend && npm install && npm run dev     # UI on :5173, /api proxied to :3001
 ```
 
-Open two browser windows with different names, and both tap *Claim* on the same bundle.
+Locally, the coordinator desks offer a **dev sign-in** (deployed builds use Cognito). Then run the tests:
 
 ```bash
-cd backend && npm test                        # 40 API tests: races, 3-claim limit, auth, throttling
-cd frontend && npm test                       # 47 unit + component tests (Vitest)
-cd frontend && npm run build && npm run test:e2e   # 16 real-browser flows + axe (Playwright)
+cd backend && npm test
 ```
 
-The e2e suite starts the local server itself and covers onboarding, claiming, a lost race with alternatives, double-tap protection, shelter edits that trigger a reroute, concurrent shelter edits, donations, offline/reconnect, themes, responsive navigation, keyboard focus, the race lab, and overflow checks at 320–2560px. `SHOTS=1` also saves screenshots.
-
-## Deploy to AWS (automatic, from GitHub)
-
-Every push to `main` runs `.github/workflows/deploy.yml`: tests → `sam deploy` → load demo data → build the web app → upload to S3 → invalidate CloudFront → **live smoke test** (10 simultaneous claims on the real DynamoDB, expecting exactly one winner) → write the URLs to [`DEPLOYMENT.md`](DEPLOYMENT.md).
-
-AWS access uses **GitHub OIDC**: the workflow gets short-lived credentials for one IAM role, which only this repo's `main` branch can assume. No AWS keys are stored in GitHub.
-
-**One-time setup (2 minutes):**
-1. In the AWS console, open **CloudShell** (the `>_` icon in the top bar), clone this repo and run `bash deploy/bootstrap-aws.sh`. It creates the OIDC deploy role with a scoped policy, a CloudFormation execution role and a permissions boundary (see [`docs/SECURITY.md`](docs/SECURITY.md)), and prints your account ID.
-2. Put that 12-digit ID in `deploy/aws-account-id` and push. That push deploys everything.
-
-To wipe and reload the demo data: Actions → *Test and deploy to AWS* → *Run workflow* → tick **reset_data**.
-
-To tear it all down: empty the site bucket, then `aws cloudformation delete-stack --stack-name blanket-run --region ap-south-1`.
-
-Manual deploy instead: `cd backend && npm ci && npm run sam:build && npm run sam:deploy`, then build `frontend` with `VITE_API_URL` and upload `dist/` to the `SiteBucketName` output.
+```bash
+cd frontend && npm test && npm run build && npm run test:e2e
+```
 
 ---
 
-## Trade-offs I made on purpose
+## ☁️ Deploy to AWS
 
-- **Polling every 4s instead of WebSockets.** For a board a few dozen volunteers use in an evening, polling is simpler and survives flaky mobile networks better. Correctness never depends on freshness, because every write is conditional. API Gateway WebSockets + DynamoDB Streams is the upgrade path.
-- **Calculated counters instead of stored ones.** Costs a read of the bundles per request, but one source of truth means nothing can drift. At city scale this becomes a DynamoDB Streams → materialised view.
-- **Entity-type partition keys.** `pk = BUNDLE` is a single partition: fine for one city's evening (well under per-partition limits). For multiple cities: `pk = CITY#del#BUNDLE`.
-- **No login.** A volunteer opens the link and starts. The trade-off is that identity is a device id, not a verified person.
+Every push to `main` runs [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml): tests → `sam deploy` → seed → build → S3 → CloudFront invalidation → **live race smoke test** → [`DEPLOYMENT.md`](DEPLOYMENT.md). The Playwright e2e suite runs alongside it on every push.
 
-## What's next
-- **Cognito** sign-in for coordinators, so only a shelter's own desk can edit its needs.
-- **SNS/WhatsApp** nudge when your lease has 15 minutes left, and when your shelter changes its request.
-- **Location Service** map with live routes, and "claim the nearest bundle to me".
-- **EventBridge** schedule that texts shelters at 6pm to confirm tonight's numbers.
+One-time setup: run `bash deploy/bootstrap-aws.sh` in AWS CloudShell (it creates the OIDC role, the execution role and the boundary), put your account id in `deploy/aws-account-id`, and push. Details, costs and rollback are in [`docs/SECURITY.md`](docs/SECURITY.md).
 
-## Project layout
+---
+
+## ⚖️ Trade-offs I made on purpose
+
+- **Polling every 4 s instead of WebSockets.** It's simpler and more robust on flaky mobile networks, and correctness never depends on freshness, because every write is conditional.
+- **Calculated counters instead of stored ones.** It costs a read per request, but there's one source of truth and nothing can drift.
+- **Entity-type partition keys.** That's plenty for one city's evening. Multi-city would use `pk = CITY#del#BUNDLE`.
+- **Anonymous volunteers.** Opening the link is enough to help. The cost is that identity is a device id, mitigated by the claim limit and rate limits.
+
+## 🗺 Roadmap (not built yet)
+
+- **Live push:** API Gateway WebSockets + DynamoDB Streams, with missed-update recovery.
+- **Offline action sync:** an IndexedDB outbox with idempotent replay.
+- **Reminders:** 15 minutes before a lease expires, and when your shelter changes its request.
+- **Amazon Location Service:** routes and "claim the bundle nearest me".
+- **City-scoped partitions** and CloudWatch alarms and dashboards.
+
+## 📁 Project layout
+
 ```
-backend/   template.yaml (SAM: API, DynamoDB, S3, CloudFront) · src/handler.js (router) · src/service.js (DynamoDB) · src/domain.js (pure rules) · test/
-frontend/  React + Vite · src/lib (API client, selectors) · hooks (useBoard polling) · features/* (one folder per screen) · shell · ui · styles (tokens, components) · e2e/
-docs/      demo-script.md: the 3-minute video, shot by shot
-deploy/    bootstrap-aws.sh (one-time OIDC role) · aws-account-id
+backend/   template.yaml (SAM) · src/handler.js (router) · src/service.js (DynamoDB) · src/domain.js (pure rules) · src/auth.js · test/
+frontend/  React + Vite · src/features/* (one folder per screen) · src/lib (API, auth) · hooks · ui · styles · e2e/
+deploy/    bootstrap-aws.sh · IAM policies (deploy, execution role, boundary)
+docs/      SECURITY.md · demo-script.md · screenshots
 scripts/   smoke.mjs: live post-deploy race test
-.github/   workflows/deploy.yml: CI/CD
 ```
+
+## 📄 License
+
+[MIT](LICENSE.md) © 2026 Ibrahim ([@MdIbuA](https://github.com/MdIbuA))

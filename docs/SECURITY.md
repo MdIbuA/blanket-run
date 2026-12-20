@@ -1,8 +1,9 @@
 # Phase 1: security hardening
 
 What changed, why, how to deploy it, what it costs, and how to roll it back.
-Status: implemented and tested locally (DynamoDB Local, Playwright). **Not yet
-deployed.** Nothing here has been run against AWS.
+Status: **deployed** to ap-south-1 on 2026-12-20 and verified live (anonymous
+coordinator writes get 401, a forged token gets 401, and six parallel claims by one
+volunteer give exactly three successes).
 
 ## 1. Who can do what
 
