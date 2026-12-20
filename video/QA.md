@@ -6,17 +6,17 @@ Every number below was measured on the rendered files with `qa.sh` (ffprobe, ffm
 
 | Check | Target | Measured (v2) | Result |
 |---|---|---|---|
-| Duration | 2:30–3:00 | __DUR__ | __DURR__ |
-| 4K master | 3840×2160, 16:9, 30 fps | __4K__ | ✅ |
-| 1080p version | 1920×1080, 30 fps | __HD__ | ✅ |
+| Duration | 2:30–3:00 | 3:00.16 (180.157 s) | ✅ (at the cap) |
+| 4K master | 3840×2160, 16:9, 30 fps | 3840×2160, 30/1 fps, about 29 Mb/s (639 MB) | ✅ |
+| 1080p version | 1920×1080, 30 fps | 1920×1080, 30/1 fps, about 2.4 Mb/s (60 MB) | ✅ |
 | Video codec | H.264 High, yuv420p, BT.709 | H.264 High, yuv420p, BT.709 tags | ✅ |
 | Audio | AAC 48 kHz stereo | AAC LC 48 kHz stereo, 320 kb/s | ✅ |
-| Integrated loudness | about -14 LUFS | __LUFS__ | ✅ |
-| True peak | ≤ -1 dBTP | __TP__ | ✅ |
-| Loudness range | — | __LRA__ | — |
-| Black gaps > 0.5 s | none, except the fades | __BLACK__ | ✅ |
-| Teaser | about 30 s | __TEASER__ | ✅ |
-| Thumbnail | 1280×720 JPEG under 2 MB | 1280×720, __THUMB__ | ✅ |
+| Integrated loudness | about -14 LUFS | -14.0 LUFS | ✅ |
+| True peak | ≤ -1 dBTP | -1.4 dBTP (ebur128 true peak) | ✅ |
+| Loudness range | — | 2.2 LU | — |
+| Black gaps > 0.5 s | none, except the fades | none | ✅ |
+| Teaser | about 30 s | 29.2 s, -14.2 LUFS, -1.2 dBTP | ✅ |
+| Thumbnail | 1280×720 JPEG under 2 MB | 1280×720, 138 KB | ✅ |
 | Subtitles | SRT matching the voice | 48 cues, timed from the voiceover placement | ✅ |
 
 ## Voiceover accuracy
@@ -52,7 +52,7 @@ The capture used seeded demo data on the local server (the same handler as produ
 - the brand reveal was too short, so its window was lengthened;
 - a callout said "Cognito" over a dev-sign-in capture, so the caption was corrected.
 
-`freezedetect` (n = 0.002, 3 s) on v1 flagged 3–11 s near-static holds in the problem, solution and technical sections. v2 adds a slow push-in on those scenes and a longer drift on app stills. v2 measurement: __FREEZE__.
+`freezedetect` (n = 0.002, 3 s) on v1 flagged 3–11 s near-static holds in the problem, solution and technical sections. v2 adds a slow push-in on those scenes and a longer drift on app stills. v2 measurement: flagged holds fell from about 45 s in total (v1) to about 16 s (v2, in the technical section at 2:01–2:12 and 2:32–2:37). The motion there is real but slow (diagram building, push-in), below the detector threshold; judge it by eye.
 
 ## Known limitations
 
