@@ -172,7 +172,7 @@ cat > "$W/deploy/iam/cfn-exec-policy.json" <<'BLANKET_EOF'
     {
       "Sid": "HttpApi",
       "Effect": "Allow",
-      "Action": ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE", "apigateway:TagResource", "apigateway:UntagResource"],
+      "Action": ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"],
       "Resource": ["arn:aws:apigateway:REGION::/apis", "arn:aws:apigateway:REGION::/apis/*", "arn:aws:apigateway:REGION::/tags/*"]
     },
     {
@@ -206,7 +206,7 @@ cat > "$W/deploy/iam/cfn-exec-policy.json" <<'BLANKET_EOF'
       "Sid": "Cdn",
       "Effect": "Allow",
       "Action": [
-        "cloudfront:CreateDistribution", "cloudfront:CreateDistributionWithTags", "cloudfront:UpdateDistribution",
+        "cloudfront:CreateDistribution", "cloudfront:UpdateDistribution",
         "cloudfront:GetDistribution", "cloudfront:GetDistributionConfig", "cloudfront:DeleteDistribution",
         "cloudfront:TagResource", "cloudfront:UntagResource", "cloudfront:ListTagsForResource",
         "cloudfront:CreateOriginAccessControl", "cloudfront:GetOriginAccessControl", "cloudfront:GetOriginAccessControlConfig",
