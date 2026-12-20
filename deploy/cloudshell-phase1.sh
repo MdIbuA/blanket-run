@@ -100,6 +100,12 @@ cat > "$W/deploy/iam/cfn-exec-policy.json" <<'BLANKET_EOF'
   "Version": "2012-10-17",
   "Statement": [
     {
+      "Sid": "ExpandTheSamTransform",
+      "Effect": "Allow",
+      "Action": "cloudformation:CreateChangeSet",
+      "Resource": "arn:aws:cloudformation:REGION:aws:transform/Serverless-2016-10-31"
+    },
+    {
       "Sid": "Table",
       "Effect": "Allow",
       "Action": [
