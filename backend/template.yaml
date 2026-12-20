@@ -6,7 +6,20 @@ Parameters:
   AllowedOrigin:
     Type: String
     Default: '*'
-    Description: CORS origin for the API. No cookies or credentials are used, so '*' is safe; lock it to the site URL if you like.
+    Description: CORS origin for the API. No cookies are used (coordinators send a bearer token), so '*' is safe; lock it to the site URL if you like.
+  ExtraCallbackUrl:
+    Type: String
+    Default: ''
+    Description: Optional extra Cognito sign-in callback, e.g. http://localhost:5173/ for local development against the real pool. Leave empty in production.
+
+  FunctionPermissionsBoundary:
+    Type: String
+    Default: ''
+    Description: ARN of the permissions boundary for the function's role (deploy/bootstrap-aws.sh creates blanket-run-function-boundary). Required once deploys run through the least-privilege CloudFormation execution role.
+
+Conditions:
+  HasExtraCallback: !Not [!Equals [!Ref ExtraCallbackUrl, '']]
+  HasBoundary: !Not [!Equals [!Ref FunctionPermissionsBoundary, '']]
 
 Globals:
   Function:
@@ -38,14 +51,113 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
+  # ---------------------------------------------------------------- coordinators (Cognito)
+  # Shelter and donation coordinators sign in; volunteers stay anonymous.
+  # Accounts are created by an admin (no self sign-up). Which shelters/points a
+  # coordinator manages lives in custom attributes that only admins can write:
+  # the app client below cannot write them, so a user cannot grant themselves
+  # another shelter.
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain          # never lose coordinator accounts to a stack delete/replace
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub ${AWS::StackName}-coordinators
+      UserPoolTier: LITE              # classic hosted sign-in is enough; cheapest tier
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      MfaConfiguration: OPTIONAL
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+          TemporaryPasswordValidityDays: 3
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      Schema:
+        - Name: name
+          AttributeDataType: String
+          Mutable: true
+          Required: false
+        - Name: shelter_ids
+          AttributeDataType: String
+          Mutable: true
+          StringAttributeConstraints: { MaxLength: '512' }
+        - Name: point_ids
+          AttributeDataType: String
+          Mutable: true
+          StringAttributeConstraints: { MaxLength: '512' }
+
+  AdminsGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: admins, Description: Full access to every shelter and point, Precedence: 0 }
+  ShelterCoordinatorsGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: shelter-coordinators, Description: Manage requests for the shelters in custom:shelter_ids, Precedence: 10 }
+  DonationCoordinatorsGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { UserPoolId: !Ref UserPool, GroupName: donation-coordinators, Description: Log donations at the points in custom:point_ids, Precedence: 10 }
+
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref UserPool
+      Domain: !Sub ${AWS::StackName}-${AWS::AccountId}   # hosted sign-in at <this>.auth.<region>.amazoncognito.com
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: !Sub ${AWS::StackName}-web
+      GenerateSecret: false                     # browser app: authorization code + PKCE
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, profile]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: !If
+        - HasExtraCallback
+        - [!Sub 'https://${SiteDistribution.DomainName}/', !Ref ExtraCallbackUrl]
+        - [!Sub 'https://${SiteDistribution.DomainName}/']
+      LogoutURLs: !If
+        - HasExtraCallback
+        - [!Sub 'https://${SiteDistribution.DomainName}/', !Ref ExtraCallbackUrl]
+        - [!Sub 'https://${SiteDistribution.DomainName}/']
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      IdTokenValidity: 60
+      AccessTokenValidity: 60
+      RefreshTokenValidity: 12
+      TokenValidityUnits: { IdToken: minutes, AccessToken: minutes, RefreshToken: hours }
+      ReadAttributes: [email, email_verified, name, custom:shelter_ids, custom:point_ids]
+      WriteAttributes: [name]                   # NOT the custom:* ownership attributes
+
   # ---------------------------------------------------------------- API
   Api:
     Type: AWS::Serverless::HttpApi
     Properties:
+      # Verifies the Cognito ID token (signature, issuer, audience, expiry)
+      # on coordinator routes only. Volunteer routes stay anonymous.
+      Auth:
+        Authorizers:
+          CoordinatorJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
+              audience:
+                - !Ref UserPoolClient
       CorsConfiguration:
         AllowOrigins:
           - !Ref AllowedOrigin
-        AllowHeaders: [content-type, x-volunteer-id, x-volunteer-name]
+        AllowHeaders: [authorization, content-type, x-volunteer-id, x-volunteer-name]
         AllowMethods: [GET, POST, PATCH, OPTIONS]
         MaxAge: 600
       DefaultRouteSettings:
@@ -57,6 +169,7 @@ Resources:
     Properties:
       CodeUri: .
       Handler: handler.handler
+      PermissionsBoundary: !If [HasBoundary, !Ref FunctionPermissionsBoundary, !Ref AWS::NoValue]
       Environment:
         Variables:
           TABLE_NAME: !Ref Table
@@ -65,12 +178,48 @@ Resources:
         - DynamoDBCrudPolicy:
             TableName: !Ref Table
       Events:
+        # Anonymous volunteer routes (state, matches, claim, pickup, release, deliver).
         Any:
           Type: HttpApi
           Properties:
             ApiId: !Ref Api
             Path: /{proxy+}
             Method: ANY
+        # Coordinator routes: more specific than /{proxy+}, so they win, and
+        # API Gateway rejects a missing/invalid token before the Lambda runs.
+        # Keep in step with PROTECTED_ROUTES in src/auth.js (a test checks).
+        Me:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /me
+            Method: GET
+            Auth:
+              Authorizer: CoordinatorJwt
+        CreateNeed:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /needs
+            Method: POST
+            Auth:
+              Authorizer: CoordinatorJwt
+        UpdateNeed:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /needs/{id}
+            Method: PATCH
+            Auth:
+              Authorizer: CoordinatorJwt
+        CreateBundle:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /bundles
+            Method: POST
+            Auth:
+              Authorizer: CoordinatorJwt
     Metadata:
       BuildMethod: esbuild
       BuildProperties:
@@ -78,7 +227,7 @@ Resources:
         OutExtension: [.js=.mjs]
         Target: es2022
         EntryPoints: [src/handler.js]
-        External: ['@aws-sdk/*', dynalite]
+        External: ['@aws-sdk/*']
 
   ApiLogs:
     Type: AWS::Logs::LogGroup
@@ -167,3 +316,11 @@ Outputs:
     Value: !Ref SiteDistribution
   TableName:
     Value: !Ref Table
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Description: Baked into the web build as VITE_COGNITO_CLIENT_ID
+    Value: !Ref UserPoolClient
+  CognitoDomain:
+    Description: Baked into the web build as VITE_COGNITO_DOMAIN
+    Value: !Sub https://${UserPoolDomain}.auth.${AWS::Region}.amazoncognito.com

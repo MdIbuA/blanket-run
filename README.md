@@ -137,7 +137,9 @@ React 19 + Vite, no UI framework. Two runtime dependencies beyond React: `lucide
 
 ## Run it locally (2 minutes, no AWS account)
 
-The local server runs the **exact same Lambda handler** against `dynalite`, an in-memory engine that speaks the DynamoDB API.
+The local server runs the **exact same Lambda handler** against AWS's official **DynamoDB Local** in memory (it implements the transactions the claim limit relies on). It needs **Java 17+**; the first run downloads the jar into `backend/.dynamodb-local/` and checks its SHA-256 against the checksum AWS publishes.
+
+Shelter and Donation desks need a coordinator. Locally, their sign-in panel offers a **dev sign-in** (pick a name and your shelter or point); deployed builds use Amazon Cognito instead. Volunteers never sign in.
 
 ```bash
 cd backend && npm install && npm run dev      # API on :3001 with demo data
@@ -150,9 +152,9 @@ cd frontend && npm install && npm run dev     # UI on :5173, /api proxied to :30
 Open two browser windows with different names, and both tap *Claim* on the same bundle.
 
 ```bash
-cd backend && npm test                        # 12 API tests, incl. the 25-way race
-cd frontend && npm test                       # 42 unit + component tests (Vitest)
-cd frontend && npm run build && npm run test:e2e   # 14 real-browser flows + axe (Playwright)
+cd backend && npm test                        # 40 API tests: races, 3-claim limit, auth, throttling
+cd frontend && npm test                       # 47 unit + component tests (Vitest)
+cd frontend && npm run build && npm run test:e2e   # 16 real-browser flows + axe (Playwright)
 ```
 
 The e2e suite starts the local server itself and covers onboarding, claiming, a lost race with alternatives, double-tap protection, shelter edits that trigger a reroute, concurrent shelter edits, donations, offline/reconnect, themes, responsive navigation, keyboard focus, the race lab, and overflow checks at 320–2560px. `SHOTS=1` also saves screenshots.
@@ -164,7 +166,7 @@ Every push to `main` runs `.github/workflows/deploy.yml`: tests → `sam deploy`
 AWS access uses **GitHub OIDC**: the workflow gets short-lived credentials for one IAM role, which only this repo's `main` branch can assume. No AWS keys are stored in GitHub.
 
 **One-time setup (2 minutes):**
-1. In the AWS console, open **CloudShell** (the `>_` icon in the top bar) and paste the contents of [`deploy/bootstrap-aws.sh`](deploy/bootstrap-aws.sh). It prints your account ID.
+1. In the AWS console, open **CloudShell** (the `>_` icon in the top bar), clone this repo and run `bash deploy/bootstrap-aws.sh`. It creates the OIDC deploy role with a scoped policy, a CloudFormation execution role and a permissions boundary (see [`docs/SECURITY.md`](docs/SECURITY.md)), and prints your account ID.
 2. Put that 12-digit ID in `deploy/aws-account-id` and push. That push deploys everything.
 
 To wipe and reload the demo data: Actions → *Test and deploy to AWS* → *Run workflow* → tick **reset_data**.

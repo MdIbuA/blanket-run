@@ -58,7 +58,16 @@ export function seedData(now = Date.now()) {
     ...points.map((p) => ({ pk: 'POINT', sk: p.id, ...p })),
     ...shelters.map((s) => ({ pk: 'SHELTER', sk: s.id, ...s })),
     ...needs.map((n) => ({ pk: 'NEED', sk: n.id, version: 1, createdAt: now, updatedAt: now, ...n })),
-    ...bundles.map((b) => ({ pk: 'BUNDLE', sk: b.id, status: 'AVAILABLE', version: 1, createdAt: now - 5 * 3600e3, ...b })),
+    ...bundles.map((b) => ({
+      pk: 'BUNDLE', sk: b.id, status: 'AVAILABLE', version: 1, createdAt: now - 5 * 3600e3, ...b,
+      ...(b.status === 'CLAIMED' || b.status === 'PICKED_UP' ? { slotIdx: 0 } : {}),
+    })),
+    // Claim slots (see service.js) for the runs that are in progress, so the
+    // seeded volunteers' active-claim counts are right from the start.
+    ...bundles.filter((b) => b.status === 'CLAIMED' || b.status === 'PICKED_UP').map((b, i) => ({
+      pk: 'VSLOT', sk: `${b.claimedBy}#0`, idx: 0, volunteerId: b.claimedBy, bundleId: b.id, claimId: b.claimId,
+      pickedUp: b.status === 'PICKED_UP', ...(b.leaseUntil ? { leaseUntil: b.leaseUntil } : {}), updatedAt: now - i,
+    })),
     ...events.map((e, i) => ({ pk: 'EVENT', sk: `${String(e.at).padStart(15, '0')}#seed${i}`, expiresAt: Math.floor(now / 1000) + 86400, ...e })),
   ];
 }

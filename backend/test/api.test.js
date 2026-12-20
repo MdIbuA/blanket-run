@@ -1,32 +1,10 @@
-import { test, before, after, beforeEach } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { svc, handler, useDatabase, vol, coord, call } from './helpers.js';
 
-process.env.DDB_PORT = '4599';
-process.env.DDB_ENDPOINT = 'http://127.0.0.1:4599';
-process.env.TABLE_NAME = 'BlanketRunTest';
-
-const { startLocalDb, createTable } = await import('../src/local.js');
-const svc = await import('../src/service.js');
-const { seedData } = await import('../src/seed.js');
-const { handler } = await import('../src/handler.js');
 const { LEASE_MS } = await import('../src/domain.js');
 
-let db;
-before(async () => { db = await startLocalDb(4599); await createTable(); });
-after(() => db.close());
-beforeEach(async () => { await svc.deleteAll(); await svc.writeAll(seedData()); });
-
-const vol = (n) => ({ id: `vol-${n}`, name: `Volunteer ${n}` });
-
-async function call(method, path, { body, v } = {}) {
-  const res = await handler({
-    rawPath: path,
-    requestContext: { http: { method } },
-    headers: v ? { 'x-volunteer-id': v.id, 'x-volunteer-name': v.name } : {},
-    body: body && JSON.stringify(body),
-  });
-  return { status: res.statusCode, body: JSON.parse(res.body || '{}') };
-}
+useDatabase();
 
 test('25 volunteers claim the same bundle at once: exactly one wins', async () => {
   const results = await Promise.all(
@@ -98,7 +76,7 @@ test('a shelter cutting its need mid-route warns the volunteer and suggests a re
   await call('POST', '/bundles/b_kb1/claim', { v, body: { claimId: 'r1', needId: 'n_s_blanket' } });
   await call('POST', '/bundles/b_kb1/pickup', { v });
   const need = (await call('GET', '/state')).body.needs.find((n) => n.id === 'n_s_blanket');
-  const upd = await call('PATCH', '/needs/n_s_blanket', { v: vol('desk'), body: { requested: 10, expectedVersion: need.version } });
+  const upd = await call('PATCH', '/needs/n_s_blanket', { as: coord.shelterSK, body: { requested: 10, expectedVersion: need.version } });
   assert.equal(upd.status, 200);
 
   const state = (await call('GET', '/state', { v })).body;
@@ -116,8 +94,8 @@ test('a shelter cutting its need mid-route warns the volunteer and suggests a re
 });
 
 test('two coordinators editing the same need: the stale one gets a 409 with the latest', async () => {
-  const a = await call('PATCH', '/needs/n_n_jacket', { v: vol('desk1'), body: { requested: 20, expectedVersion: 1 } });
-  const b = await call('PATCH', '/needs/n_n_jacket', { v: vol('desk2'), body: { requested: 50, expectedVersion: 1 } });
+  const a = await call('PATCH', '/needs/n_n_jacket', { as: coord.admin, body: { requested: 20, expectedVersion: 1 } });
+  const b = await call('PATCH', '/needs/n_n_jacket', { as: { ...coord.admin, sub: 'u-admin-2' }, body: { requested: 50, expectedVersion: 1 } });
   assert.equal(a.status, 200);
   assert.equal(b.status, 409);
   assert.equal(b.body.error.code, 'STALE_NEED');
@@ -125,12 +103,12 @@ test('two coordinators editing the same need: the stale one gets a 409 with the 
 });
 
 test('input validation', async () => {
-  assert.equal((await call('POST', '/bundles', { v: vol('d'), body: { pointId: 'p_rohini', itemType: 'tv', qty: 1 } })).status, 400);
-  assert.equal((await call('POST', '/bundles', { v: vol('d'), body: { pointId: 'p_rohini', itemType: 'blanket', qty: -3 } })).status, 400);
+  assert.equal((await call('POST', '/bundles', { as: coord.donationRohini, body: { pointId: 'p_rohini', itemType: 'tv', qty: 1 } })).status, 400);
+  assert.equal((await call('POST', '/bundles', { as: coord.donationRohini, body: { pointId: 'p_rohini', itemType: 'blanket', qty: -3 } })).status, 400);
   assert.equal((await call('POST', '/bundles/b_hk1/claim', { body: { claimId: 'x' } })).status, 400); // no volunteer
   assert.equal((await call('POST', '/bundles/b_hk2/claim', { v: vol('d'), body: { claimId: 'x', needId: 'n_k_blanket' } })).status, 400); // sweater vs blanket need
   assert.equal((await call('POST', '/bundles/nope/claim', { v: vol('d'), body: { claimId: 'x' } })).status, 404);
-  const ok = await call('POST', '/bundles', { v: vol('d'), body: { pointId: 'p_rohini', itemType: 'blanket', qty: 12 } });
+  const ok = await call('POST', '/bundles', { as: coord.donationRohini, body: { pointId: 'p_rohini', itemType: 'blanket', qty: 12 } });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.status, 'AVAILABLE');
 });

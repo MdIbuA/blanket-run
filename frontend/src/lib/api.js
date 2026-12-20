@@ -1,3 +1,5 @@
+import { authorizationHeader, sessionRejected } from './auth.js';
+
 const BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '');
 
 const KEY = 'blanketrun.volunteer';
@@ -58,8 +60,15 @@ function headersFor(v) {
  * UI retries is idempotent: claims carry a claimId the server deduplicates,
  * and transitions are guarded by the bundle's current state.
  */
-export async function api(method, path, body, { as, retries = 2, signal } = {}) {
+export async function api(method, path, body, { as, retries = 2, signal, auth = false } = {}) {
   const headers = headersFor(as || getVolunteer());
+  if (auth) {
+    // Coordinator calls only: an Authorization header on every poll would
+    // force a CORS preflight per request for no benefit.
+    const authorization = await authorizationHeader();
+    if (!authorization) throw new ApiError(401, { code: 'UNAUTHENTICATED', message: 'Sign in as a coordinator to do this.' });
+    headers.authorization = authorization;
+  }
   for (let attempt = 0; ; attempt++) {
     let res;
     try {
@@ -71,6 +80,13 @@ export async function api(method, path, body, { as, retries = 2, signal } = {}) 
       continue;
     }
     const data = await res.json().catch(() => ({}));
+    if (auth && res.status === 401) {
+      sessionRejected();
+      throw new ApiError(401, { code: 'UNAUTHENTICATED', message: 'Your coordinator session ended. Sign in again.' });
+    }
+    if (res.status === 429) {
+      throw new ApiError(429, { code: 'RATE_LIMITED', message: data.error?.message || 'Too many requests. Wait a moment and try again.', ...data.error });
+    }
     if (!res.ok) throw new ApiError(res.status, data.error);
     return data;
   }

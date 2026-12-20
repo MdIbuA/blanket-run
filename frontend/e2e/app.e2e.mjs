@@ -30,11 +30,12 @@ before(async () => {
   assert.ok(fs.existsSync(path.join(here, '../dist/index.html')), 'run `npm run build` first');
   server = spawn(process.execPath, ['src/local.js'], {
     cwd: path.join(here, '../../backend'),
-    env: { ...process.env, PORT: String(PORT), DDB_PORT: String(PORT + 1000), STATIC_DIR: path.join(here, '../dist') },
+    // The whole suite comes from one IP; keep the per-IP write budget out of the way of UI tests.
+    env: { ...process.env, PORT: String(PORT), DDB_PORT: String(PORT + 1000), STATIC_DIR: path.join(here, '../dist'), RATE_IP_PER_MIN: '5000' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('server did not start')), 20000);
+    const t = setTimeout(() => reject(new Error('server did not start')), 60000);
     server.stdout.on('data', (d) => d.toString().includes('http://') && (clearTimeout(t), resolve()));
   });
   browser = await chromium.launch();
@@ -47,7 +48,18 @@ after(async () => {
 });
 
 // ------------------------------------------------------------------ helpers
-async function open({ width = 1440, height = 900, name, colorScheme = 'light' } = {}) {
+// Coordinator session as the app's local dev sign-in stores it (see src/lib/auth.js).
+function devSession({ name, role, ids = [] }) {
+  const group = { admin: 'admins', shelter: 'shelter-coordinators', donation: 'donation-coordinators' }[role];
+  const claims = {
+    sub: `dev-${name.toLowerCase()}`, name, token_use: 'id', 'cognito:groups': `[${group}]`,
+    ...(role === 'shelter' ? { 'custom:shelter_ids': ids.join(',') } : {}),
+    ...(role === 'donation' ? { 'custom:point_ids': ids.join(',') } : {}),
+  };
+  return { mode: 'dev', token: Buffer.from(JSON.stringify(claims)).toString('base64url'), claims, exp: Date.now() + 3600e3 };
+}
+
+async function open({ width = 1440, height = 900, name, colorScheme = 'light', coordinator } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
   const errors = [];
@@ -56,6 +68,7 @@ async function open({ width = 1440, height = 900, name, colorScheme = 'light' } 
   await page.goto(BASE);
   if (name) {
     await page.evaluate((n) => localStorage.setItem('blanketrun.volunteer', JSON.stringify({ id: `v-e2e-${n.toLowerCase()}-${Math.random().toString(36).slice(2, 8)}`, name: n })), name);
+    if (coordinator) await page.evaluate((sess) => sessionStorage.setItem('blanketrun.coordinator', JSON.stringify(sess)), devSession(coordinator));
     await page.reload();
     await page.locator('.kpis').first().waitFor();
   }
@@ -119,7 +132,7 @@ test('onboarding validates the name, saves identity and opens the overview', asy
 
 test('every route renders without errors and passes axe (light, dark; desktop, mobile)', async () => {
   for (const [width, colorScheme] of [[1440, 'light'], [1440, 'dark'], [375, 'light'], [375, 'dark']]) {
-    const { page, ctx, errors } = await open({ width, height: 812, name: 'Axe', colorScheme });
+    const { page, ctx, errors } = await open({ width, height: 812, name: 'Axe', colorScheme, coordinator: { name: 'AxeAdmin', role: 'admin' } });
     for (const r of ROUTES) {
       await go(page, r);
       await page.waitForTimeout(150);
@@ -218,11 +231,19 @@ test('losing a race opens the conflict dialog with alternatives; Esc returns foc
   }, label, { timeout: 2000 });
 
   // Lose again and take an alternative.
+  // The list has refreshed by now, so this button may be a different bundle
+  // (the claim succeeds) or still the taken one (the dialog opens again).
+  // Wait for whichever outcome the server gives rather than sampling.
   await claimBtn.click().catch(() => {});
-  if (await dialog.isVisible()) {
+  const claimed = page.locator('.toast').filter({ hasText: /^Claimed/ }).first();
+  const outcome = await Promise.race([
+    dialog.waitFor().then(() => 'dialog'),
+    claimed.waitFor().then(() => 'claimed'),
+  ]);
+  if (outcome === 'dialog') {
     const alt = dialog.getByRole('button', { name: /Claim this/ }).first();
     await alt.click();
-    await page.locator('.toast').filter({ hasText: /^Claimed/ }).first().waitFor();
+    await claimed.waitFor();
     await dialog.waitFor({ state: 'hidden' });
   }
   const mine = (await page.evaluate(() => JSON.parse(localStorage.getItem('blanketrun.volunteer'))));
@@ -246,6 +267,9 @@ test('shelter lowers a request → driver in transit is offered a reroute → de
   assert.equal((await api('POST', `/bundles/${bundle.id}/pickup`, null, me)).status, 200);
 
   await page.evaluate((id) => localStorage.setItem('blanketrun.shelter', id), need.shelterId);
+  await page.evaluate((sess) => sessionStorage.setItem('blanketrun.coordinator', JSON.stringify(sess)), devSession({ name: 'Desk', role: 'shelter', ids: [need.shelterId] }));
+  await page.reload();
+  await page.locator('.kpis').first().waitFor();
   await go(page, '/shelter');
   const shelterName = s.shelters.find((x) => x.id === need.shelterId).name;
   const editor = page.locator('.editor').filter({ hasText: s.itemTypes[need.itemType] }).first();
@@ -272,8 +296,8 @@ test('shelter lowers a request → driver in transit is offered a reroute → de
 });
 
 test('concurrent shelter edits: the second save gets a conflict and can adopt the latest value', async () => {
-  const a = await open({ name: 'CoordA' });
-  const b = await open({ name: 'CoordB' });
+  const a = await open({ name: 'CoordA', coordinator: { name: 'CoordA', role: 'admin' } });
+  const b = await open({ name: 'CoordB', coordinator: { name: 'CoordB', role: 'admin' } });
   for (const p of [a.page, b.page]) await go(p, '/shelter');
   const edA = a.page.locator('.editor').first();
   const edB = b.page.locator('.editor').first();
@@ -294,8 +318,11 @@ test('concurrent shelter edits: the second save gets a conflict and can adopt th
 });
 
 test('donation desk validates and logs a bundle that then appears in stock', async () => {
-  const { page, ctx } = await open({ name: 'Donor' });
+  const { page, ctx } = await open({ name: 'Donor', coordinator: { name: 'Drop', role: 'donation', ids: ['p_rohini'] } });
   await go(page, '/donations');
+  // A donation coordinator only sees their own collection point.
+  const pointOptions = await page.getByRole('combobox', { name: 'Collection point' }).locator('option').allTextContents();
+  assert.deepEqual(pointOptions, ['Rohini Sec-9 School Gate']);
   const before = (await state()).bundles.length;
   await page.getByRole('textbox', { name: 'Quantity' }).fill('0');
   await page.getByRole('button', { name: 'Log bundle' }).click();
@@ -403,7 +430,7 @@ test('race lab: N simultaneous claims → exactly one accepted, zero double book
 
 test('screens fit every required width without horizontal overflow', async () => {
   for (const width of [320, 375, 390, 768, 1024, 1440, 1920, 2560]) {
-    const { page, ctx } = await open({ width, height: 900, name: 'Width' });
+    const { page, ctx } = await open({ width, height: 900, name: 'Width', coordinator: { name: 'WidthAdmin', role: 'admin' } });
     for (const r of ROUTES) {
       await go(page, r);
       await page.waitForTimeout(100);
@@ -413,4 +440,52 @@ test('screens fit every required width without horizontal overflow', async () =>
     }
     await ctx.close();
   }
+});
+
+test('coordinator desks: anonymous visitors get a sign-in panel; dev sign-in unlocks only their shelter; API refuses anonymous writes', async () => {
+  const { page, ctx, errors } = await open({ name: 'Visitor' });
+  await go(page, '/shelter');
+  await page.getByRole('heading', { name: 'Coordinator sign-in' }).waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Total needed' }).count(), 0);
+  await axe(page, 'shelter sign-in gate');
+  await shot(page, 'shelter-signin-1440.png');
+
+  await page.getByRole('textbox', { name: 'Your name' }).fill('Priya');
+  await page.getByRole('combobox', { name: 'Your shelter' }).selectOption('s_pushta');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const pick = page.getByRole('combobox', { name: 'Shelter' });
+  await pick.waitFor();
+  assert.deepEqual(await pick.locator('option').allTextContents(), ['Yamuna Pushta Family Shelter']);
+
+  // The donation desk is a different role.
+  await go(page, '/donations');
+  await page.getByRole('heading', { name: 'This desk is for donation coordinators' }).waitFor();
+
+  // Straight to the API: no token → 401; another shelter's need → 403.
+  assert.equal((await api('POST', '/needs', { shelterId: 's_pushta', itemType: 'blanket', requested: 3 })).status, 401);
+  const tok = devSession({ name: 'Priya', role: 'shelter', ids: ['s_pushta'] }).token;
+  const r = await fetch(`${BASE}/api/needs`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Dev ${tok}` }, body: JSON.stringify({ shelterId: 's_kashmere', itemType: 'blanket', requested: 3 }) });
+  assert.equal(r.status, 403);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('claim limit: a fourth claim is refused with an explanation, and nothing is booked', async () => {
+  const { page, ctx } = await open({ name: 'Hoarder' });
+  const me = await page.evaluate(() => JSON.parse(localStorage.getItem('blanketrun.volunteer')));
+  const s = await state(me);
+  const free = s.bundles.filter((b) => b.status === 'AVAILABLE');
+  for (const [i, b] of free.slice(0, 3).entries()) assert.equal((await api('POST', `/bundles/${b.id}/claim`, { claimId: `h-${i}` }, me)).status, 200);
+
+  await go(page, '/needs');
+  const first = page.locator('.need-item').first();
+  await first.getByRole('button', { name: 'Find stock' }).click();
+  const claimBtn = first.locator('.match').first().getByRole('button', { name: /^Claim / });
+  await claimBtn.waitFor();
+  await claimBtn.click();
+  await page.locator('.toast').filter({ hasText: 'You already have 3 active runs' }).first().waitFor();
+  await shot(page, 'claim-limit-1440.png');
+  assert.equal((await state(me)).myRuns.length, 3);
+  for (const b of free.slice(0, 3)) await api('POST', `/bundles/${b.id}/release`, null, me);
+  await ctx.close();
 });

@@ -30,7 +30,14 @@ export function OpsProvider({ board, online, volunteer, navigate, children }) {
 
   const fail = useCallback((e) => {
     if (!(e instanceof ApiError)) throw e;
-    toast('error', e.code === 'NETWORK' ? 'Couldn’t reach the server' : 'That didn’t go through', e.message);
+    const title = {
+      NETWORK: 'Couldn’t reach the server',
+      CLAIM_LIMIT: 'You already have 3 active runs',
+      RATE_LIMITED: 'Slow down a moment',
+      UNAUTHENTICATED: 'Coordinator sign-in needed',
+      FORBIDDEN: 'Not allowed for your account',
+    }[e.code] || 'That didn’t go through';
+    toast('error', title, e.message);
   }, [toast]);
 
   const claim = useCallback((bundle, needId) => {
@@ -85,7 +92,7 @@ export function OpsProvider({ board, online, volunteer, navigate, children }) {
     if (!guard()) return Promise.resolve({ ok: false });
     return run(`need:${need.id}`, async () => {
       try {
-        await api('PATCH', `/needs/${need.id}`, { requested: Number(requested), urgency, expectedVersion: need.version });
+        await api('PATCH', `/needs/${need.id}`, { requested: Number(requested), urgency, expectedVersion: need.version }, { auth: true });
         toast('success', 'Request updated', 'Volunteers already on the way see the change on their next refresh.');
         return { ok: true };
       } catch (e) {
@@ -102,7 +109,7 @@ export function OpsProvider({ board, online, volunteer, navigate, children }) {
     if (!guard()) return Promise.resolve({ ok: false });
     return run('need:new', async () => {
       try {
-        const n = await api('POST', '/needs', body);
+        const n = await api('POST', '/needs', body, { auth: true });
         toast('success', 'Request posted', 'It is live on the needs board.');
         return { ok: true, need: n };
       } catch (e) {
@@ -118,7 +125,7 @@ export function OpsProvider({ board, online, volunteer, navigate, children }) {
     if (!guard()) return Promise.resolve({ ok: false });
     return run('bundle:new', async () => {
       try {
-        const b = await api('POST', '/bundles', body);
+        const b = await api('POST', '/bundles', body, { auth: true });
         toast('success', 'Bundle logged', 'Volunteers can claim it now.');
         return { ok: true, bundle: b };
       } catch (e) {

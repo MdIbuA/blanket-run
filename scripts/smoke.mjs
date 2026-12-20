@@ -31,4 +31,9 @@ console.log(`race: ${wins} winner, ${conflicts} conflicts, ${ms} ms for 10 concu
 const winner = racers[results.findIndex((r) => r.status === 200)];
 if (winner) await call('POST', `/bundles/${target.id}/release`, null, winner);
 if (wins !== 1 || conflicts !== 9) throw new Error('race check failed');
+
+// Coordinator routes must reject anonymous writes at the API Gateway authorizer.
+const anon = await call('POST', '/needs', { shelterId: 'x', itemType: 'blanket', requested: 1 });
+console.log(`auth: anonymous POST /needs -> ${anon.status}`);
+if (anon.status !== 401) throw new Error('coordinator route accepted an anonymous request');
 console.log('smoke test passed');

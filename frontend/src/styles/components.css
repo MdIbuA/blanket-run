@@ -422,3 +422,7 @@
 @media (max-width: 1023px) {
   .toast-stack { left: var(--s-3); right: var(--s-3); width: auto; bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + var(--s-3)); }
 }
+
+/* Signed-in coordinator chip in page headers */
+.coord-badge { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--text-sm); color: var(--fg-secondary); }
+.coord-badge > svg { color: var(--status-success-fg); }
