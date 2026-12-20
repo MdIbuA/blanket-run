@@ -1,0 +1,102 @@
+[
+ {
+  "id": "s01",
+  "sec": "hook",
+  "text": "Delhi. A December night, a few degrees above freezing."
+ },
+ {
+  "id": "s02",
+  "sec": "hook",
+  "text": "In a community hall, donated blankets sit in sealed bags. Across the river, a night shelter is running short."
+ },
+ {
+  "id": "s03",
+  "sec": "hook",
+  "text": "What if the blankets people need are already here... and nobody knows where to take them?"
+ },
+ {
+  "id": "s04",
+  "sec": "problem",
+  "text": "Most evenings, this runs on group chats. Two volunteers drive to the same bag. Someone says, I'll take it, and never shows."
+ },
+ {
+  "id": "s05",
+  "sec": "problem",
+  "text": "A shelter fills up while a driver is still on the road, and another request goes unanswered. Not for lack of blankets, but for lack of coordination."
+ },
+ {
+  "id": "s06",
+  "sec": "solution",
+  "text": "Blanket Run is one live board that routes every donated bundle to the shelter that needs it most, and makes sure only one volunteer ever carries it."
+ },
+ {
+  "id": "d01",
+  "sec": "demo",
+  "text": "A shelter coordinator signs in and posts tonight's need: forty blankets, critical."
+ },
+ {
+  "id": "d02",
+  "sec": "demo",
+  "text": "At a donation desk, a coordinator logs a fresh bundle of blankets."
+ },
+ {
+  "id": "d03",
+  "sec": "demo",
+  "text": "On the needs board, the most urgent requests rise to the top, each with matching stock, nearest first."
+ },
+ {
+  "id": "d04",
+  "sec": "demo",
+  "text": "Priya claims thirty blankets. A claim is a ninety-minute lease. If she never shows, the bundle returns to the pool on its own."
+ },
+ {
+  "id": "d05",
+  "sec": "demo",
+  "text": "Now the hard part. Priya and Rohan tap the same bundle at the same moment. Exactly one wins. Rohan isn't stuck: he's shown the next best bundles for that shelter."
+ },
+ {
+  "id": "d06",
+  "sec": "demo",
+  "text": "Mid-delivery, Kashmere Gate fills up and lowers its request. Within seconds, the driver is warned, and offered the nearest shelters that still need blankets. One tap, and the delivery counts there."
+ },
+ {
+  "id": "d07",
+  "sec": "demo",
+  "text": "Delivered. The board and the impact numbers update for everyone."
+ },
+ {
+  "id": "d08",
+  "sec": "demo",
+  "text": "And it isn't luck. Twenty claims on one bundle, at the same instant: one accepted, nineteen rejected, zero double bookings."
+ },
+ {
+  "id": "t01",
+  "sec": "tech",
+  "text": "Under the hood, it's serverless on AWS. CloudFront and S3 serve the app, API Gateway and one Lambda function run the API, and Cognito protects the coordinator desks."
+ },
+ {
+  "id": "t02",
+  "sec": "tech",
+  "text": "Every claim is a DynamoDB conditional write, committed in one transaction with the volunteer's claim slot. One winner, at most three runs each, and a retry never counts twice."
+ },
+ {
+  "id": "t03",
+  "sec": "tech",
+  "text": "It ships from one SAM template through GitHub Actions. Live push, offline sync and route planning come next. They aren't built yet."
+ },
+ {
+  "id": "i01",
+  "sec": "impact",
+  "text": "Blanket Run is a working prototype. It hasn't been used by a shelter yet."
+ },
+ {
+  "id": "i02",
+  "sec": "impact",
+  "text": "The goal: no blanket left sitting in a hall, no wasted trip in the cold, and no shelter left wondering if help is coming."
+ },
+ {
+  "id": "c01",
+  "sec": "close",
+  "text": "Blanket Run. Every blanket has a destination."
+ }
+]

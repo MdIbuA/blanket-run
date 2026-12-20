@@ -6,3 +6,8 @@ dist/
 *.log
 .DS_Store
 .dynamodb-local/
+
+# video build outputs
+video/out/
+video/.work/
+video/compose/stills/

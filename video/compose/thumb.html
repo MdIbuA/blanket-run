@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Blanket Run thumbnail</title>
+<!-- YouTube thumbnail, rendered at 1280x720 CSS px (2x), uses a real app screenshot. -->
+<style>
+@font-face { font-family: Geist; src: url(assets/fonts/geist-latin-wght-normal.woff2) format('woff2'); font-weight: 100 900; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { width: 1280px; height: 720px; overflow: hidden; font-family: Geist; color: #e8ebef;
+  background: radial-gradient(900px 600px at 25% 40%, #16203a 0%, #0a0c0f 70%); }
+.shot { position: absolute; right: -60px; top: 70px; width: 760px; height: 560px; border-radius: 22px; overflow: hidden;
+  box-shadow: 0 40px 100px rgba(0,0,0,.7), 0 0 0 2px rgba(255,255,255,.08); transform: perspective(1400px) rotateY(-14deg) rotateX(3deg); }
+.shot img { position: absolute; width: 1920px; height: 1080px; left: 0; top: 0; transform-origin: 0 0; }
+.l { position: absolute; left: 64px; top: 70px; width: 600px; }
+.logo { display: flex; gap: 16px; align-items: center; font: 700 34px Geist; }
+h1 { margin-top: 56px; font: 800 82px/1.0 Geist; letter-spacing: -.035em; }
+h1 span { color: #8fb4ff; }
+.chips { margin-top: 40px; display: flex; gap: 12px; }
+.chip { padding: 12px 18px; border-radius: 999px; font: 700 21px Geist; background: rgba(46,190,128,.15); color: #5ad6a0; border: 2px solid rgba(46,190,128,.4); }
+.chip.b { background: rgba(37,99,235,.18); color: #8fb4ff; border-color: rgba(143,180,255,.35); }
+</style></head><body>
+<div class="shot"><img id="img" src="assets/shots/a17_reroute.png"></div>
+<div class="l">
+  <div class="logo"><svg width="58" height="58" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M8 11.5h16v3.2H8z" fill="#fff" opacity=".95"/><path d="M8 16.3h16v3.2H8z" fill="#fff" opacity=".7"/><path d="M8 21.1h10" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="2.2 3" opacity=".9"/><circle cx="22.6" cy="21.1" r="1.9" fill="#fff"/></svg>Blanket Run</div>
+  <h1>Every blanket has a <span>destination.</span></h1>
+  <div class="chips"><span class="chip">1 claim wins · 0 double bookings</span></div>
+  <div class="chips" style="margin-top:14px"><span class="chip b">Serverless on AWS</span></div>
+</div>
+<script>
+// frame the real reroute callout from the capture
+fetch('assets/shots/boxes.json').then((r) => r.json()).then((b) => {
+  const c = b.a17_reroute.callout, z = 560 / (c.h + 120);
+  const img = document.getElementById('img');
+  img.style.transform = `translate(${-(c.x - 60) * z}px, ${-(c.y - 60) * z}px) scale(${z})`;
+  window.done = true;
+});
+</script>
+</body></html>

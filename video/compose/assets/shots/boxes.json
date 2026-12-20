@@ -1,0 +1,384 @@
+{
+ "a01_overview": {
+  "kpis": {
+   "x": 350,
+   "y": 137,
+   "w": 1456,
+   "h": 117
+  },
+  "title": {
+   "x": 350,
+   "y": 54,
+   "w": 419,
+   "h": 34
+  }
+ },
+ "a02_shelter_desk": {
+  "form": {
+   "x": 371,
+   "y": 576,
+   "w": 913,
+   "h": 183
+  },
+  "kpis": {
+   "x": 350,
+   "y": 137,
+   "w": 1456,
+   "h": 117
+  },
+  "badge": {
+   "x": 1406,
+   "y": 80,
+   "w": 148,
+   "h": 30
+  }
+ },
+ "a03_shelter_filled": {
+  "form": {
+   "x": 371,
+   "y": 576,
+   "w": 913,
+   "h": 183
+  },
+  "post": {
+   "x": 371,
+   "y": 723,
+   "w": 913,
+   "h": 36
+  },
+  "qty": {
+   "x": 407,
+   "y": 675,
+   "w": 378,
+   "h": 36
+  },
+  "urgency": {
+   "x": 833,
+   "y": 675,
+   "w": 450,
+   "h": 36
+  }
+ },
+ "a04_shelter_posted": {
+  "toast": {
+   "x": 1524,
+   "y": 988,
+   "w": 380,
+   "h": 69
+  },
+  "editor": {
+   "x": 351,
+   "y": 347,
+   "w": 953,
+   "h": 148
+  },
+  "editors": {
+   "x": 351,
+   "y": 347,
+   "w": 953,
+   "h": 296
+  }
+ },
+ "a05_donation_filled": {
+  "form": {
+   "x": 371,
+   "y": 193,
+   "w": 674,
+   "h": 456
+  },
+  "log": {
+   "x": 371,
+   "y": 605,
+   "w": 674,
+   "h": 44
+  },
+  "qty": {
+   "x": 407,
+   "y": 427,
+   "w": 148,
+   "h": 36
+  }
+ },
+ "a06_donation_logged": {
+  "toast": {
+   "x": 371,
+   "y": 665,
+   "w": 674,
+   "h": 44
+  },
+  "form": {
+   "x": 371,
+   "y": 193,
+   "w": 674,
+   "h": 516
+  }
+ },
+ "a07_needs": {
+  "list": {
+   "x": 351,
+   "y": 266,
+   "w": 1454,
+   "h": 737
+  },
+  "first": {
+   "x": 351,
+   "y": 266,
+   "w": 1454,
+   "h": 81
+  },
+  "title": {
+   "x": 350,
+   "y": 54,
+   "w": 668,
+   "h": 34
+  }
+ },
+ "a08_matches": {
+  "need": {
+   "x": 351,
+   "y": 347,
+   "w": 1454,
+   "h": 436
+  },
+  "matches": {
+   "x": 371,
+   "y": 455,
+   "w": 1414,
+   "h": 312
+  },
+  "claim": {
+   "x": 1716,
+   "y": 468,
+   "w": 52,
+   "h": 30
+  }
+ },
+ "a09_claimed": {
+  "toast": {
+   "x": 1524,
+   "y": 968,
+   "w": 380,
+   "h": 88
+  },
+  "need": {
+   "x": 351,
+   "y": 429,
+   "w": 1454,
+   "h": 436
+  }
+ },
+ "a10_run_lease": {
+  "run": {
+   "x": 350,
+   "y": 158,
+   "w": 475,
+   "h": 483
+  },
+  "timer": {
+   "x": 700,
+   "y": 277,
+   "w": 86,
+   "h": 36
+  },
+  "pickup": {
+   "x": 371,
+   "y": 532,
+   "w": 433,
+   "h": 44
+  }
+ },
+ "a11_race_priya_before": {
+  "need": {
+   "x": 351,
+   "y": 511,
+   "w": 1454,
+   "h": 436
+  },
+  "claim": {
+   "x": 1716,
+   "y": 632,
+   "w": 52,
+   "h": 30
+  }
+ },
+ "a11_race_rohan_before": {
+  "need": {
+   "x": 351,
+   "y": 511,
+   "w": 1454,
+   "h": 436
+  },
+  "claim": {
+   "x": 1716,
+   "y": 632,
+   "w": 52,
+   "h": 30
+  }
+ },
+ "race": [
+  {
+   "attempt": 0,
+   "label": "Claim 25 Blankets at Lajpat Nagar RWA Office for Sarai Kale Khan Shelter",
+   "priya": "won",
+   "rohan": "lost"
+  }
+ ],
+ "a12_race_priya_won": {
+  "toast": {
+   "x": 1524,
+   "y": 968,
+   "w": 380,
+   "h": 88
+  },
+  "need": {
+   "x": 351,
+   "y": 675,
+   "w": 1454,
+   "h": 372
+  }
+ },
+ "a12_race_rohan_lost": {
+  "dialog": {
+   "x": 700,
+   "y": 293,
+   "w": 520,
+   "h": 494
+  },
+  "alt": {
+   "x": 1109,
+   "y": 513,
+   "w": 77,
+   "h": 30
+  }
+ },
+ "a13_rohan_alt_claimed": {
+  "toast": {
+   "x": 1524,
+   "y": 968,
+   "w": 380,
+   "h": 88
+  }
+ },
+ "a14_picked_up": {
+  "run": {
+   "x": 350,
+   "y": 158,
+   "w": 475,
+   "h": 323
+  }
+ },
+ "a15_kg_lowered": {
+  "editor": {
+   "x": 351,
+   "y": 347,
+   "w": 953,
+   "h": 178
+  },
+  "qty": {
+   "x": 407,
+   "y": 443,
+   "w": 128,
+   "h": 36
+  },
+  "save": {
+   "x": 1203,
+   "y": 443,
+   "w": 81,
+   "h": 36
+  },
+  "warn": {
+   "x": 371,
+   "y": 491,
+   "w": 913,
+   "h": 18
+  }
+ },
+ "a16_kg_saved": {
+  "toast": {
+   "x": 1524,
+   "y": 968,
+   "w": 380,
+   "h": 88
+  },
+  "editor": {
+   "x": 351,
+   "y": 347,
+   "w": 953,
+   "h": 148
+  }
+ },
+ "a17_reroute": {
+  "callout": {
+   "x": 371,
+   "y": 416,
+   "w": 433,
+   "h": 359
+  },
+  "run": {
+   "x": 350,
+   "y": 158,
+   "w": 475,
+   "h": 698
+  },
+  "deliver": {
+   "x": 683,
+   "y": 546,
+   "w": 90,
+   "h": 30
+  }
+ },
+ "a18_delivered": {
+  "toast": {
+   "x": 1524,
+   "y": 968,
+   "w": 380,
+   "h": 88
+  },
+  "history": {
+   "x": 371,
+   "y": 517,
+   "w": 1414,
+   "h": 19
+  }
+ },
+ "a19_impact": {
+  "you": {
+   "x": 375,
+   "y": 196,
+   "w": 477,
+   "h": 62
+  }
+ },
+ "a20_racelab": {
+  "fire": {
+   "x": 371,
+   "y": 315,
+   "w": 230,
+   "h": 44
+  }
+ },
+ "raceLabText": "Insights\nRace lab\nRace lab\n\nFire many simultaneous claims at one bundle, from different volunteers, and watch the server accept exactly one. This uses the live API and database.\n\nRun a race\nBundle\n20 blankets · Hauz Khas Community Hall\n15 sweaters · Hauz Khas Community Hall\n12 adult jackets · Hauz Khas Community Hall\n50 socks & caps · Karol Bagh Public Library\n10 adult jackets · Karol Bagh Public Library\n25 blankets · Lajpat Nagar RWA Office\n18 kids jackets · Lajpat Nagar RWA Office\n20 thermals · Lajpat Nagar RWA Office\n15 blankets · Mayur Vihar Ph-1 Community Centre\n12 kids jackets · Mayur Vihar Ph-1 Community Centre\n20 sweaters · Mayur Vihar Ph-1 Community Centre\n18 blankets · Rohini Sec-9 School Gate\n14 thermals · Rohini Sec-9 School Gate\nSimultaneous volunteers\n\n2 to 50\n\nRelease and run again\nResult\n\n20 requests for 24 blankets · ordered by arrival · times measured in this browser (round trip, including network)\n\nAccepted\n1\nRejected (409)\n19\nDouble bookings\n0\nRound trip min / median / max\n78 / 270 / 395 ms\n1\nRacer 01\n200\nclaimed\n78 ms\nClaim accepted · lease until 9:04 AM\n2\nRacer 02\n409\nalready claimed\n103 ms\nRacer 01 claimed this bundle a moment ago\n3\nRacer 03\n409\nalready claimed\n117 ms\nRacer 01 claimed this bundle a moment ago\n4\nRacer 04\n409\nalready claimed\n134 ms\nRacer 01 claimed this bundle a moment ago\n5\nRacer 06\n409\nalready claimed\n150 ms\nRacer 01 claimed this bundle a moment ago\n6\nRacer 05\n409\nalready claimed\n154 ms\nRacer 01 claimed this bundle a moment ago\n7\nRacer ",
+ "a21_racelab_result": {
+  "waterfall": {
+   "x": 351,
+   "y": 581,
+   "w": 953,
+   "h": 612
+  }
+ },
+ "a22_overview_after": {
+  "kpis": {
+   "x": 350,
+   "y": 137,
+   "w": 1456,
+   "h": 117
+  }
+ },
+ "finalStats": {
+  "itemsInStock": 249,
+  "itemsEnRoute": 54,
+  "itemsDelivered": 70,
+  "openNeeds": 8,
+  "itemsStillNeeded": 255
+ }
+}

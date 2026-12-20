@@ -1,0 +1,127 @@
+{
+ "fps": 30,
+ "total": 180.157,
+ "tempo": 1.0641,
+ "vo": {
+  "s01": {
+   "s": 1.0,
+   "d": 4.301,
+   "text": "Delhi. A December night, a few degrees above freezing.",
+   "sec": "hook"
+  },
+  "s02": {
+   "s": 5.701,
+   "d": 7.475,
+   "text": "In a community hall, donated blankets sit in sealed bags. Across the river, a night shelter is running short.",
+   "sec": "hook"
+  },
+  "s03": {
+   "s": 13.776,
+   "d": 4.973,
+   "text": "What if the blankets people need are already here... and nobody knows where to take them?",
+   "sec": "hook"
+  },
+  "s04": {
+   "s": 22.049,
+   "d": 8.019,
+   "text": "Most evenings, this runs on group chats. Two volunteers drive to the same bag. Someone says, I'll take it, and never shows.",
+   "sec": "problem"
+  },
+  "s05": {
+   "s": 30.468,
+   "d": 9.477,
+   "text": "A shelter fills up while a driver is still on the road, and another request goes unanswered. Not for lack of blankets, but for lack of coordination.",
+   "sec": "problem"
+  },
+  "s06": {
+   "s": 41.245,
+   "d": 9.6,
+   "text": "Blanket Run is one live board that routes every donated bundle to the shelter that needs it most, and makes sure only one volunteer ever carries it.",
+   "sec": "solution"
+  },
+  "d01": {
+   "s": 51.544,
+   "d": 6.026,
+   "text": "A shelter coordinator signs in and posts tonight's need: forty blankets, critical.",
+   "sec": "demo"
+  },
+  "d02": {
+   "s": 57.971,
+   "d": 4.644,
+   "text": "At a donation desk, a coordinator logs a fresh bundle of blankets.",
+   "sec": "demo"
+  },
+  "d03": {
+   "s": 63.015,
+   "d": 7.564,
+   "text": "On the needs board, the most urgent requests rise to the top, each with matching stock, nearest first.",
+   "sec": "demo"
+  },
+  "d04": {
+   "s": 70.979,
+   "d": 9.066,
+   "text": "Priya claims thirty blankets. A claim is a ninety-minute lease. If she never shows, the bundle returns to the pool on its own.",
+   "sec": "demo"
+  },
+  "d05": {
+   "s": 80.545,
+   "d": 13.002,
+   "text": "Now the hard part. Priya and Rohan tap the same bundle at the same moment. Exactly one wins. Rohan isn't stuck: he's shown the next best bundles for that shelter.",
+   "sec": "demo"
+  },
+  "d06": {
+   "s": 94.147,
+   "d": 13.239,
+   "text": "Mid-delivery, Kashmere Gate fills up and lowers its request. Within seconds, the driver is warned, and offered the nearest shelters that still need blankets. One tap, and the delivery counts there.",
+   "sec": "demo"
+  },
+  "d07": {
+   "s": 107.786,
+   "d": 3.733,
+   "text": "Delivered. The board and the impact numbers update for everyone.",
+   "sec": "demo"
+  },
+  "d08": {
+   "s": 111.969,
+   "d": 9.211,
+   "text": "And it isn't luck. Twenty claims on one bundle, at the same instant: one accepted, nineteen rejected, zero double bookings.",
+   "sec": "demo"
+  },
+  "t01": {
+   "s": 121.98,
+   "d": 13.19,
+   "text": "Under the hood, it's serverless on AWS. CloudFront and S3 serve the app, API Gateway and one Lambda function run the API, and Cognito protects the coordinator desks.",
+   "sec": "tech"
+  },
+  "t02": {
+   "s": 135.62,
+   "d": 12.391,
+   "text": "Every claim is a DynamoDB conditional write, committed in one transaction with the volunteer's claim slot. One winner, at most three runs each, and a retry never counts twice.",
+   "sec": "tech"
+  },
+  "t03": {
+   "s": 148.461,
+   "d": 9.036,
+   "text": "It ships from one SAM template through GitHub Actions. Live push, offline sync and route planning come next. They aren't built yet.",
+   "sec": "tech"
+  },
+  "i01": {
+   "s": 158.397,
+   "d": 4.654,
+   "text": "Blanket Run is a working prototype. It hasn't been used by a shelter yet.",
+   "sec": "impact"
+  },
+  "i02": {
+   "s": 163.501,
+   "d": 8.857,
+   "text": "The goal: no blanket left sitting in a hall, no wasted trip in the cold, and no shelter left wondering if help is coming.",
+   "sec": "impact"
+  },
+  "c01": {
+   "s": 173.458,
+   "d": 3.499,
+   "text": "Blanket Run. Every blanket has a destination.",
+   "sec": "close"
+  }
+ }
+}

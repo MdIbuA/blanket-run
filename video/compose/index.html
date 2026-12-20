@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blanket Run — demo composition</title>
+<!--
+  Frame-accurate motion composition for the demo video.
+  The renderer (render.mjs) loads this page at 1920x1080 CSS px, deviceScaleFactor 2,
+  calls window.renderAt(t) for every frame and screenshots the stage (3840x2160).
+  Timing comes from timeline.json (voiceover placement). All app imagery is real
+  screenshots from capture.mjs in assets/shots.
+-->
+<style>
+@font-face { font-family: Geist; src: url(assets/fonts/geist-latin-wght-normal.woff2) format('woff2'); font-weight: 100 900; }
+@font-face { font-family: GeistMono; src: url(assets/fonts/geist-mono-latin-wght-normal.woff2) format('woff2'); font-weight: 100 900; }
+:root {
+  --bg: #0a0c0f; --surface: #111418; --surface2: #15191e; --border: #232830; --fg: #e8ebef; --muted: #929ba7;
+  --accent: #2563eb; --accent-fg: #8fb4ff; --warn: #f6c160; --warn-solid: #e9a127; --ok: #5ad6a0; --ok-solid: #2bb57a; --crit: #ff8f8f;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+body { font-family: Geist, system-ui, sans-serif; color: var(--fg); -webkit-font-smoothing: antialiased; }
+#stage { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(1400px 900px at 50% 40%, #121722 0%, #0a0c0f 70%); }
+.scene { position: absolute; inset: 0; display: none; }
+.abs { position: absolute; }
+.center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.kicker { font: 600 22px/1 Geist; letter-spacing: .18em; text-transform: uppercase; color: var(--accent-fg); }
+.h1 { font: 650 76px/1.08 Geist; letter-spacing: -0.025em; }
+.h2 { font: 600 54px/1.15 Geist; letter-spacing: -0.02em; }
+.body { font: 450 30px/1.45 Geist; color: var(--muted); }
+.mono { font-family: GeistMono, monospace; }
+.w { display: inline-block; will-change: transform, opacity; }
+.chip { display: inline-flex; align-items: center; gap: 12px; padding: 10px 18px; border-radius: 999px; font: 600 20px/1 Geist; background: rgba(37,99,235,.16); color: var(--accent-fg); border: 1px solid rgba(143,180,255,.28); }
+.chip.warn { background: rgba(240,166,40,.13); color: var(--warn); border-color: rgba(240,166,40,.35); }
+.chip.ok { background: rgba(46,190,128,.13); color: var(--ok); border-color: rgba(46,190,128,.33); }
+.chip.ghost { background: rgba(255,255,255,.05); color: var(--muted); border-color: var(--border); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+/* demo window */
+.win { position: absolute; border-radius: 18px; overflow: hidden; background: #0a0c0f; box-shadow: 0 40px 120px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.07); }
+.win .bar { position: absolute; left: 0; right: 0; top: 0; height: 40px; background: #14171c; border-bottom: 1px solid #20252c; display: flex; align-items: center; padding: 0 16px; gap: 8px; z-index: 3; }
+.win .bar i { width: 12px; height: 12px; border-radius: 50%; background: #2a3039; display: block; }
+.win .bar .url { margin-left: 18px; font: 500 15px/1 GeistMono; color: #7f8894; background: #0e1115; padding: 7px 14px; border-radius: 8px; flex: 0 1 560px; }
+.win .view { position: absolute; left: 0; right: 0; bottom: 0; top: 40px; overflow: hidden; }
+.win .cam { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+.win .cam img { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.mask { position: absolute; border-radius: 14px; box-shadow: 0 0 0 4000px rgba(5,7,10,.55); pointer-events: none; transition: none; }
+.ring { position: absolute; border-radius: 12px; border: 3px solid var(--accent-fg); box-shadow: 0 0 0 6px rgba(143,180,255,.18), 0 0 40px rgba(37,99,235,.45); }
+.cursor { position: absolute; width: 34px; height: 34px; z-index: 10; filter: drop-shadow(0 4px 10px rgba(0,0,0,.6)); }
+.ripple { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 3px solid #fff; z-index: 9; }
+.callout { position: absolute; z-index: 8; padding: 14px 20px; border-radius: 14px; background: rgba(17,20,24,.94); border: 1px solid rgba(143,180,255,.35); font: 600 24px/1.25 Geist; color: var(--fg); box-shadow: 0 20px 60px rgba(0,0,0,.55); white-space: nowrap; }
+.callout small { display: block; font: 500 18px/1.3 Geist; color: var(--muted); margin-top: 4px; }
+.lower { position: absolute; left: 64px; bottom: 40px; display: flex; gap: 14px; align-items: center; z-index: 20; padding: 12px 22px 12px 12px; border-radius: 999px; background: rgba(10,12,15,.9); box-shadow: 0 12px 40px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.07); }
+.lower .t { font: 650 30px/1 Geist; letter-spacing: -.01em; }
+.badge-real { position: absolute; right: 56px; top: 40px; z-index: 20; }
+.splitlabel { position: absolute; top: 70px; font: 650 30px/1 Geist; display: flex; gap: 14px; align-items: center; }
+/* architecture */
+.node { position: absolute; width: 270px; padding: 22px 22px; border-radius: 18px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 20px 60px rgba(0,0,0,.45); }
+.node b { display: block; font: 650 26px/1.15 Geist; }
+.node span { display: block; font: 500 18px/1.35 Geist; color: var(--muted); margin-top: 6px; }
+.node .tag { position: absolute; top: -13px; left: 18px; font: 700 13px/1 Geist; letter-spacing: .12em; padding: 6px 10px; border-radius: 6px; background: var(--accent); color: #fff; }
+.code { position: absolute; padding: 30px 36px; border-radius: 18px; background: #0d1014; border: 1px solid var(--border); font: 500 23px/1.6 GeistMono; color: #c9d1db; white-space: pre; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+.code .k { color: #8fb4ff; } .code .s { color: #5ad6a0; } .code .c { color: #6b7480; } .code .hl { background: rgba(240,166,40,.16); border-radius: 6px; box-shadow: 0 0 0 4px rgba(240,166,40,.16); }
+svg text { font-family: Geist; }
+.grain { position: absolute; inset: -50%; pointer-events: none; opacity: .055; z-index: 100; mix-blend-mode: overlay; }
+.vignette { position: absolute; inset: 0; pointer-events: none; z-index: 99; background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.55) 100%); }
+.fadeblack { position: absolute; inset: 0; background: #000; z-index: 200; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <svg class="grain" id="grain" viewBox="0 0 400 400" preserveAspectRatio="none"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="1" id="turb"/></filter><rect width="400" height="400" filter="url(#n)"/></svg>
+  <div class="vignette"></div>
+  <div class="fadeblack" id="fade"></div>
+</div>
+<script>
+// ------------------------------------------------------------ helpers
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const eio = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const eout = (t) => 1 - Math.pow(1 - t, 3);
+const eoutBack = (t) => { const c1 = 1.4, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+const el = (tag, cls, html, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; if (parent) parent.appendChild(e); return e; };
+const css = (e, o) => Object.assign(e.style, o);
+const stage = document.getElementById('stage');
+let TL, BOX;
+const S = (id) => TL.vo[id].s, D = (id) => TL.vo[id].d, E = (id) => TL.vo[id].s + TL.vo[id].d;
+// Time a phrase is spoken: position of the phrase in the line, by characters.
+const at = (id, phrase, off = 0) => { const v = TL.vo[id]; const i = v.text.indexOf(phrase); if (i < 0) throw new Error(`phrase "${phrase}" not in ${id}`); return v.s + v.d * (i / v.text.length) + off; };
+const LOGO = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2563eb"/><path class="l1" d="M8 11.5h16v3.2H8z" fill="#fff" opacity=".95"/><path class="l2" d="M8 16.3h16v3.2H8z" fill="#fff" opacity=".7"/><path class="l3" d="M8 21.1h10" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="2.2 3" opacity=".9"/><circle class="l4" cx="22.6" cy="21.1" r="1.9" fill="#fff"/></svg>`;
+const CURSOR = `<svg viewBox="0 0 24 24" width="34" height="34"><path d="M4 2.5l15 9.2-6.6 1.4 3.9 7.3-2.9 1.5-3.9-7.3L4.8 19z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+
+// Words that rise in, one by one.
+function words(text, cls = 'w') { return text.split(' ').map((w) => `<span class="${cls}">${w}</span>`).join(' '); }
+function animWords(container, t, t0, per = 0.06, dur = 0.5) {
+  container.querySelectorAll('.w').forEach((w, i) => { const p = eout(prog(t, t0 + i * per, t0 + i * per + dur)); css(w, { opacity: p, transform: `translateY(${(1 - p) * 24}px)`, filter: `blur(${(1 - p) * 6}px)` }); });
+}
+function fade(e, t, a, b, fi = .4, fo = .4) {
+  const o = Math.min(eout(prog(t, a, a + fi)), 1 - eio(prog(t, b - fo, b)));
+  e.style.opacity = o; return o;
+}
+
+// ------------------------------------------------------------ scenes
+const scenes = [];
+function scene(range, build, update) { const root = el('div', 'scene', null, stage); const ctx = build(root) || {}; scenes.push({ range, root, ctx, update }); }
+
+// Map of Delhi from the app's seed coordinates.
+const PTS = [
+  ['Hauz Khas Community Hall', 28.5494, 77.2001, 'p'], ['Lajpat Nagar RWA Office', 28.5677, 77.2433, 'p'], ['Karol Bagh Public Library', 28.6519, 77.1909, 'p'],
+  ['Mayur Vihar Ph-1 Community Centre', 28.6075, 77.2949, 'p'], ['Rohini Sec-9 School Gate', 28.7150, 77.1165, 'p'],
+  ['Kashmere Gate Night Shelter', 28.6675, 77.2280, 's'], ['Nizamuddin Night Shelter', 28.5893, 77.2507, 's'], ['Sarai Kale Khan Shelter', 28.5889, 77.2580, 's'],
+  ['Yamuna Pushta Family Shelter', 28.6560, 77.2400, 's'], ['Ring Road Attendants Shelter', 28.5672, 77.2100, 's'],
+];
+const proj = (lat, lng) => [960 + (lng - 77.215) * 4300, 540 - (lat - 28.632) * 4300 * 1.07];
+const YAMUNA = [[28.78, 77.205], [28.74, 77.215], [28.70, 77.232], [28.67, 77.238], [28.645, 77.248], [28.62, 77.262], [28.60, 77.268], [28.575, 77.283], [28.55, 77.300], [28.51, 77.318], [28.47, 77.33]];
+function buildMap(root, withLabels = true) {
+  let rnd = 12345; const r = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
+  let lights = '';
+  for (let i = 0; i < 900; i++) {
+    const lat = 28.47 + r() * 0.33, lng = 77.03 + r() * 0.40; const [x, y] = proj(lat, lng);
+    const river = YAMUNA.some(([a, b]) => Math.hypot(a - lat, (b - lng) * 0.9) < 0.006); if (river) continue;
+    lights += `<circle class="cl" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(0.8 + r() * 1.6).toFixed(2)}" fill="${r() > .3 ? '#f2b45a' : '#9fb7d9'}" opacity="${(0.15 + r() * 0.5).toFixed(2)}" data-d="${r().toFixed(3)}"/>`;
+  }
+  const riv = YAMUNA.map(([a, b]) => proj(a, b).map((v) => v.toFixed(1)).join(',')).join(' ');
+  const pts = PTS.map(([n, a, b, k], i) => { const [x, y] = proj(a, b); const c = k === 'p' ? '#f6c160' : '#8fb4ff';
+    return `<g class="pt pt-${k}" data-i="${i}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})"><circle class="halo" r="26" fill="${c}" opacity=".18"/><circle r="9" fill="${c}"/><circle r="9" fill="none" stroke="#0a0c0f" stroke-width="3"/>${withLabels ? `<text class="lab" x="${k === 'p' ? -18 : 18}" y="6" text-anchor="${k === 'p' ? 'end' : 'start'}" font-size="19" font-weight="600" fill="${c}">${n}</text>` : ''}</g>`; }).join('');
+  const svg = el('div', 'abs', `<svg width="1920" height="1080" viewBox="0 0 1920 1080">
+    <defs><radialGradient id="fogg"><stop offset="0" stop-color="#9fb2c9" stop-opacity=".16"/><stop offset="1" stop-color="#9fb2c9" stop-opacity="0"/></radialGradient></defs>
+    <g class="lights">${lights}</g>
+    <polyline points="${riv}" fill="none" stroke="#1d3a66" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" opacity=".75"/>
+    <polyline points="${riv}" fill="none" stroke="#2c5ea8" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+    <text x="${proj(28.70, 77.247)[0]}" y="${proj(28.70, 77.247)[1]}" font-size="17" fill="#4d78b8" font-style="italic" letter-spacing="3">YAMUNA</text>
+    <g class="routes"></g>
+    <g class="pts">${pts}</g>
+    <g class="fog">${[0, 1, 2, 3, 4, 5].map((i) => `<ellipse class="fg" rx="${500 + i * 70}" ry="${180 + i * 30}" fill="url(#fogg)"/>`).join('')}</g>
+  </svg>`, root);
+  css(svg, { inset: 0 });
+  return svg;
+}
+function updateMap(svg, t, { lightsOn = 1, ptsP = 1, ptsS = 1, labels = 1, focus = null, routes = 0, zoom = 1, cx = 960, cy = 540 }) {
+  const s = svg.querySelector('svg');
+  s.style.transform = `translate(${960 - cx * zoom}px, ${540 - cy * zoom}px) scale(${zoom})`; s.style.transformOrigin = '0 0';
+  s.querySelectorAll('.cl').forEach((c) => { const d = +c.dataset.d; c.style.opacity = clamp((lightsOn * 1.6 - d)) * (0.55 + 0.45 * Math.sin(t * 1.3 + d * 40)); });
+  s.querySelectorAll('.pt').forEach((g) => {
+    const i = +g.dataset.i, isP = g.classList.contains('pt-p'); const p = eoutBack(clamp((isP ? ptsP : ptsS) * 5 - (i % 5) * 0.8, 0, 1));
+    const dim = focus && !focus.includes(i) ? 0.22 : 1;
+    g.style.opacity = clamp(p) * dim; g.querySelector('.halo').setAttribute('r', 22 + 8 * Math.sin(t * 2.4 + i));
+    const lab = g.querySelector('.lab'); if (lab) lab.style.opacity = labels * (focus && !focus.includes(i) ? 0.2 : 1);
+    g.querySelector('circle:nth-child(2)').setAttribute('r', 9 * clamp(p, 0, 1.3));
+  });
+  s.querySelectorAll('.fg').forEach((f, i) => { f.setAttribute('cx', (((t * (14 + i * 5) + i * 420) % 2600) - 340).toFixed(1)); f.setAttribute('cy', (260 + i * 120 + 30 * Math.sin(t * .3 + i)).toFixed(1)); });
+  const rg = s.querySelector('.routes');
+  if (routes > 0) {
+    if (!rg.childElementCount) {
+      const pairs = [[3, 5], [2, 9], [0, 6], [1, 7], [4, 8]];
+      rg.innerHTML = pairs.map(([a, b]) => { const [x1, y1] = proj(PTS[a][1], PTS[a][2]); const [x2, y2] = proj(PTS[b][1], PTS[b][2]); const mx = (x1 + x2) / 2 + (y2 - y1) * .18, my = (y1 + y2) / 2 - (x2 - x1) * .18;
+        return `<path d="M${x1},${y1} Q${mx},${my} ${x2},${y2}" fill="none" stroke="#5ad6a0" stroke-width="4" stroke-linecap="round" pathLength="1" stroke-dasharray="1 1"/>`; }).join('');
+    }
+    rg.querySelectorAll('path').forEach((p, i) => { const q = eio(clamp(routes * 1.6 - i * .15)); p.style.strokeDashoffset = 1 - q; p.style.opacity = q > 0 ? .9 : 0; });
+  } else rg.innerHTML = '';
+}
+
+// ---- Demo window machinery -------------------------------------------------
+// A window shows a real screenshot through a camera. Keyframes: {t, img, cam:[x,y,w,h] (CSS px of the shot), cursor:[x,y], click:true}
+function makeWin(parent, { x = 96, y = 92, w = 1728, h = 972, url = 'd38c56bmgvpt52.cloudfront.net' } = {}) {
+  const win = el('div', 'win', `<div class="bar"><i></i><i></i><i></i><div class="url">${url}</div></div><div class="view"><div class="cam"></div></div>`, parent);
+  css(win, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
+  const cam = win.querySelector('.cam'), view = win.querySelector('.view');
+  const imgs = {};
+  const overlay = el('div', 'abs', null, view); css(overlay, { inset: 0, zIndex: 5 });
+  const mask = el('div', 'mask', null, overlay), ring = el('div', 'ring', null, overlay);
+  const cursor = el('div', 'cursor', CURSOR, overlay), ripple = el('div', 'ripple', null, overlay);
+  return { win, cam, view, imgs, overlay, mask, ring, cursor, ripple, vw: w, vh: h - 40 };
+}
+function camFit(box, vw, vh, pad = 1.25, maxZ = 2.4) {
+  const [x, y, w, h] = box; const z = Math.min(maxZ, vw / (w * pad), vh / (h * pad)); return { z, cx: x + w / 2, cy: y + h / 2 };
+}
+const FULL = [0, 0, 1920, 1080];
+const B = (shot, name, grow = 0) => { const b = BOX[shot]?.[name]; if (!b) throw new Error(`no box ${shot}.${name}`); return [b.x - grow, b.y - grow, b.w + 2 * grow, b.h + 2 * grow]; };
+const ctr = (b) => [b[0] + b[2] / 2, b[1] + b[3] / 2];
+// Clamp the camera so it never shows outside the screenshot.
+function camState(W, c) {
+  const z = Math.max(c.z, W.vw / 1920);
+  let tx = W.vw / 2 - c.cx * z, ty = W.vh / 2 - c.cy * z;
+  tx = Math.min(0, Math.max(W.vw - 1920 * z, tx)); ty = Math.min(0, Math.max(W.vh - 1080 * z, ty));
+  return { z, tx, ty };
+}
+const CLICKS = new Set();
+function updateWin(W, t, keys) {
+  for (const q of keys) if (q.click && q.cursor) CLICKS.add(Math.round((q.t + (q.cursorAt ?? .2) + (q.cursorDur ?? .9)) * 100) / 100);
+  // image crossfade
+  let ki = 0; while (ki + 1 < keys.length && t >= keys[ki + 1].t) ki++;
+  const k = keys[ki], kn = keys[ki + 1];
+  const imgName = k.img; const prevImg = ki > 0 ? keys[ki - 1].img : null;
+  for (const n of new Set(keys.map((q) => q.img))) { if (!W.imgs[n]) { W.imgs[n] = el('img', null, null, W.cam); W.imgs[n].src = `assets/shots/${n}.png`; } }
+  const xf = prog(t, k.t, k.t + (k.xfade ?? .3));
+  for (const [n, im] of Object.entries(W.imgs)) im.style.opacity = n === imgName ? 1 : (n === prevImg && prevImg !== imgName ? 1 - xf : 0);
+  if (prevImg && prevImg !== imgName) { W.imgs[imgName].style.zIndex = 2; W.imgs[prevImg].style.zIndex = 1; }
+  // camera: move from previous cam to this key's cam over k.move seconds
+  const camOf = (q) => (q.cam === 'full' || !q.cam ? { z: W.vw / 1920, cx: 960, cy: 540 } : camFit(q.cam, W.vw, W.vh, q.pad ?? 1.25, q.maxZ ?? 2.4));
+  const prevCam = ki > 0 ? camOf(keys[ki - 1]) : camOf(k);
+  const p = eio(prog(t, k.t, k.t + (k.move ?? .9)));
+  let c = { z: lerp(prevCam.z, camOf(k).z, p), cx: lerp(prevCam.cx, camOf(k).cx, p), cy: lerp(prevCam.cy, camOf(k).cy, p) };
+  // slow drift so stills never feel frozen
+  const drift = 1 + 0.012 * (t - k.t);
+  c.z *= Math.min(drift, 1.05);
+  const cs = camState(W, c);
+  W.cam.style.transform = `translate(${cs.tx}px, ${cs.ty}px) scale(${cs.z})`;
+  const toView = ([x, y]) => [x * cs.z + cs.tx, y * cs.z + cs.ty];
+  // focus mask + ring
+  const fk = k.focus; const fo = fk ? eout(prog(t, k.t + (k.focusAt ?? .5), k.t + (k.focusAt ?? .5) + .4)) : 0;
+  if (fk) { const [x0, y0] = toView([fk[0], fk[1]]), [x1, y1] = toView([fk[0] + fk[2], fk[1] + fk[3]]);
+    css(W.mask, { left: x0 - 10 + 'px', top: y0 - 10 + 'px', width: x1 - x0 + 20 + 'px', height: y1 - y0 + 20 + 'px', opacity: fo });
+    css(W.ring, { left: x0 - 10 + 'px', top: y0 - 10 + 'px', width: x1 - x0 + 20 + 'px', height: y1 - y0 + 20 + 'px', opacity: fo * (k.ring === false ? 0 : 1) });
+  } else { W.mask.style.opacity = 0; W.ring.style.opacity = 0; }
+  // cursor: glides from previous key's cursor to this key's cursor, clicks at the end
+  const cur = k.cursor, pcur = ki > 0 && keys[ki - 1].cursor ? keys[ki - 1].cursor : (k.cursorFrom || cur);
+  if (cur) {
+    const cp = eio(prog(t, k.t + (k.cursorAt ?? .2), k.t + (k.cursorAt ?? .2) + (k.cursorDur ?? .9)));
+    const pos = toView([lerp(pcur[0], cur[0], cp), lerp(pcur[1], cur[1], cp)]);
+    const press = k.click ? prog(t, k.t + (k.cursorAt ?? .2) + (k.cursorDur ?? .9), k.t + (k.cursorAt ?? .2) + (k.cursorDur ?? .9) + .5) : 0;
+    css(W.cursor, { left: pos[0] - 6 + 'px', top: pos[1] - 4 + 'px', opacity: 1, transform: `scale(${press > 0 && press < .3 ? .86 : 1})` });
+    css(W.ripple, { left: pos[0] + 'px', top: pos[1] + 'px', opacity: press > 0 && press < 1 ? 1 - press : 0, transform: `scale(${1 + press * 3.5})` });
+  } else { W.cursor.style.opacity = 0; W.ripple.style.opacity = 0; }
+  return { toView, cs };
+}
+function callout(parent) { return el('div', 'callout', '', parent); }
+function placeCallout(c, t, a, b, html, [x, y], anchor = 'left') {
+  const o = fade(c, t, a, b, .35, .3); if (o <= 0) return; c.innerHTML = html;
+  const tx = anchor === 'left' ? 0 : anchor === 'right' ? -100 : -50;
+  css(c, { left: x + 'px', top: y + 'px', transform: `translate(${tx}%, ${(1 - eout(prog(t, a, a + .4))) * 14}px)` });
+}
+function lowerThird(parent) { const l = el('div', 'lower', '', parent); return l; }
+function setLower(l, t, a, b, step, title, chipText) {
+  const o = fade(l, t, a, b, .4, .3); if (o <= 0) return;
+  l.innerHTML = `<span class="chip">${step}</span><span class="t">${title}</span>${chipText ? `<span class="chip ghost">${chipText}</span>` : ''}`;
+}
+
+// ---------------------------------------------------------------- build all
+async function init() {
+  TL = await (await fetch('timeline.json')).json();
+  BOX = await (await fetch('assets/shots/boxes.json')).json();
+  const T = TL.total;
+
+  // ===== 1. HOOK: Delhi at night =====
+  scene([0, S('s04') - 0.3], (root) => {
+    const map = buildMap(root);
+    const k1 = el('div', 'abs', `<div class="kicker">Delhi · December</div><div class="h2" style="margin-top:18px">${words('A winter night, a few degrees above freezing.')}</div>`, root); css(k1, { left: '96px', top: '96px', width: '1100px' });
+    const q = el('div', 'center', `<div class="h1" style="max-width:1500px">${words('What if the blankets people need are already here…')}</div><div class="h1" style="max-width:1500px;margin-top:14px;color:#8fb4ff">${words('and nobody knows where to take them?')}</div>`, root);
+    const lg = el('div', 'abs', `<div class="chip warn"><span class="dot"></span>Donation points</div>&nbsp;&nbsp;<div class="chip"><span class="dot"></span>Night shelters</div>`, root); css(lg, { right: '96px', bottom: '70px' });
+    const note = el('div', 'abs', 'Locations: the app’s demo data', root); css(note, { left: '96px', bottom: '70px', font: '500 17px Geist', color: '#5d6672' });
+    const brand = el('div', 'center', `<div class="logo">${LOGO(150)}</div><div class="h1 wm" style="margin-top:34px;font-size:96px">Blanket Run</div>`, root);
+    return { map, k1, q, lg, note, brand };
+  }, (c, t) => {
+    const qa = S('s03') - .1, brandA = E('s03') + .3;
+    const zoom = lerp(1.08, 1.22, prog(t, 0, S('s04')));
+    const focus = t > at('s02', 'In a community') && t < qa ? [3, 5] : null;
+    updateMap(c.map, t, { lightsOn: eout(prog(t, .2, 4.5)), ptsP: prog(t, at('s02', 'donated') - .4, at('s02', 'donated') + 1.0), ptsS: prog(t, at('s02', 'night shelter') - .5, at('s02', 'night shelter') + .9), focus, zoom, cx: 990, cy: 520 });
+    c.map.style.opacity = 1 - 0.75 * eio(prog(t, qa - .2, qa + .6)) - 0.25 * prog(t, brandA, brandA + .6);
+    c.map.style.filter = `blur(${4 * prog(t, qa, qa + .8)}px)`;
+    fade(c.k1, t, S('s01') - .3, at('s02', 'Across') + .3); animWords(c.k1.querySelector('.h2'), t, S('s01'), .09);
+    c.k1.querySelector('.kicker').style.opacity = eout(prog(t, .4, 1.2));
+    fade(c.lg, t, at('s02', 'donated') - .2, qa); fade(c.note, t, at('s02', 'donated'), qa);
+    fade(c.q, t, qa, brandA, .3, .4);
+    const [l1, l2] = c.q.querySelectorAll('.h1'); animWords(l1, t, qa, .1); animWords(l2, t, at('s03', 'and nobody'), .1);
+    // brand reveal: mark stripes draw in, wordmark tracks in
+    const bo = fade(c.brand, t, brandA, S('s04') - .3, .3, .35);
+    if (bo > 0) {
+      const p = prog(t, brandA, brandA + 1.2), svg = c.brand.querySelector('svg');
+      svg.style.transform = `scale(${lerp(.6, 1, eoutBack(clamp(p * 1.3)))})`;
+      ['.l1', '.l2', '.l3', '.l4'].forEach((s, i) => { const e = svg.querySelector(s); e.style.opacity = eout(prog(t, brandA + .25 + i * .15, brandA + .55 + i * .15)) * (i === 1 ? .7 : .95); e.style.transform = `translateX(${(1 - eout(prog(t, brandA + .25 + i * .15, brandA + .7 + i * .15))) * -8}px)`; });
+      const wm = c.brand.querySelector('.wm'); const q2 = eout(prog(t, brandA + .5, brandA + 1.4));
+      css(wm, { opacity: q2, letterSpacing: `${lerp(.12, -.025, q2)}em` });
+    }
+  });
+
+  // ===== 2. PROBLEM =====
+  scene([S('s04') - .3, E('s05') + .5], (root) => {
+    const map = buildMap(root, false); map.style.opacity = .35; map.style.filter = 'blur(2px) saturate(.6)';
+    const kick = el('div', 'abs', `<div class="kicker">How it works today</div>`, root); css(kick, { left: '120px', top: '120px' });
+    const items = [
+      ['Two volunteers drive to the same bag.', 'Duplicate trip', 'warn'],
+      ['“I’ll take it” — and nobody shows.', 'Silent drop-out', 'warn'],
+      ['A shelter fills up. A driver is still on the road.', 'Stale information', 'warn'],
+      ['Another request goes unanswered.', 'Unmet need', 'warn'],
+    ];
+    const list = el('div', 'abs', items.map(([a, b, k]) => `<div class="row" style="display:flex;align-items:center;gap:26px;margin:0 0 34px"><span class="chip ${k}" style="min-width:250px;justify-content:center">${b}</span><span class="h2" style="font-size:46px">${a}</span></div>`).join(''), root);
+    css(list, { left: '120px', top: '230px' });
+    const end = el('div', 'abs', `<div class="h2" style="font-size:50px">Not a lack of blankets. <span style="color:#8fb4ff">A lack of coordination.</span></div>`, root); css(end, { left: '120px', top: '820px' });
+    return { map, kick, list, end };
+  }, (c, t, [a, b]) => {
+    updateMap(c.map, t, { lightsOn: 1, labels: 0, zoom: 1.22, cx: 990, cy: 520 });
+    fade(c.kick, t, a, b);
+    const times = [at('s04', 'Two volunteers'), at('s04', 'Someone says'), at('s05', 'A shelter'), at('s05', 'and another')];
+    c.list.querySelectorAll('.row').forEach((r, i) => { const p = eout(prog(t, times[i] - .15, times[i] + .45)); css(r, { opacity: p * (t > b - .4 ? 1 - prog(t, b - .4, b) : 1), transform: `translateX(${(1 - p) * -40}px)` }); });
+    const ep = eout(prog(t, at('s05', 'Not for lack'), at('s05', 'Not for lack') + .5)); css(c.end, { opacity: ep * (1 - prog(t, b - .4, b)), transform: `translateY(${(1 - ep) * 20}px)` });
+  });
+
+  // ===== 3. SOLUTION =====
+  scene([E('s05') + .5, S('d01') - .25], (root) => {
+    const c = el('div', 'center', `<div>${LOGO(120)}</div><div class="h1" style="margin-top:30px">Blanket Run</div>
+      <div class="body" style="margin-top:34px;max-width:1600px;font-size:36px;color:#c9d1db">${words('One live board that routes every donated bundle to the shelter that needs it most —')}</div>
+      <div class="body" style="margin-top:8px;font-size:36px;color:#8fb4ff">${words('and makes sure only one volunteer ever carries it.')}</div>
+      <div style="margin-top:60px;display:flex;gap:16px" class="chips"><span class="chip warn">Donation desks</span><span class="chip">Shelter desks</span><span class="chip ok">Volunteers</span></div>`, root);
+    return { c };
+  }, (c, t, [a, b]) => {
+    fade(c.c, t, a, b, .4, .35);
+    const svg = c.c.querySelector('svg'); svg.style.transform = `scale(${lerp(.7, 1, eoutBack(prog(t, a, a + .8)))})`;
+    const [b1, b2] = c.c.querySelectorAll('.body'); animWords(b1, t, at('s06', 'one live board') - .2, .07); animWords(b2, t, at('s06', 'and makes sure') - .1, .08);
+    c.c.querySelectorAll('.chips .chip').forEach((ch, i) => { const p = eout(prog(t, E('s06') - 1.2 + i * .15, E('s06') - .7 + i * .15)); css(ch, { opacity: p, transform: `translateY(${(1 - p) * 16}px)` }); });
+  });
+
+  // ===== 4. DEMO =====
+  const demoA = S('d01') - .25, demoB = S('t01') - .5;
+  // persistent badge across the demo
+  scene([demoA, demoB], (root) => { const b = el('div', 'badge-real chip ok', '<span class="dot"></span>Real app · captured in Chromium', root); return { b }; }, (c, t, [a, b]) => fade(c.b, t, a, b));
+
+  // d01: shelter desk posts a request
+  scene([demoA, S('d02') - .2], (root) => ({ W: makeWin(root), co: callout(root), lt: lowerThird(root) }), (c, t, [a, b]) => {
+    const s = S('d01'), F = B('a03_shelter_filled', 'form', 16);
+    const v = updateWin(c.W, t, [
+      { t: a, img: 'a02_shelter_desk', cam: 'full' },
+      { t: s + .3, img: 'a02_shelter_desk', cam: B('a02_shelter_desk', 'form', 40), move: 1.0 },
+      { t: at('d01', 'forty') - .6, img: 'a03_shelter_filled', cam: B('a02_shelter_desk', 'form', 40), xfade: .25, cursor: ctr(B('a03_shelter_filled', 'post')), cursorFrom: ctr(B('a03_shelter_filled', 'qty')), cursorAt: .3, cursorDur: 1.1, click: true, focus: F, focusAt: .2 },
+      { t: E('d01') - .1, img: 'a04_shelter_posted', cam: B('a04_shelter_posted', 'editor', 30), move: .8, cursor: ctr(B('a03_shelter_filled', 'post')), focus: B('a04_shelter_posted', 'editor', 6), focusAt: .5 },
+    ]);
+    placeCallout(c.co, t, at('d01', 'signs in') , s + 2.6, `Signed in as a shelter coordinator<small>this desk can edit only Ring Road Attendants Shelter</small>`, [1180, 150]);
+    setLower(c.lt, t, a + .2, b, 'Shelter desk', 'A shelter posts tonight’s need', '40 blankets · Critical');
+    fade(c.W.win, t, a, b + .3, .35, .01);
+  });
+  // d02: donation desk logs a bundle
+  scene([S('d02') - .2, S('d03') - .2], (root) => ({ W: makeWin(root), lt: lowerThird(root), co: callout(root) }), (c, t, [a, b]) => {
+    const s = S('d02');
+    updateWin(c.W, t, [
+      { t: a, img: 'a05_donation_filled', cam: B('a05_donation_filled', 'form', 30), xfade: .3, cursor: ctr(B('a05_donation_filled', 'log')), cursorFrom: ctr(B('a05_donation_filled', 'qty')), cursorAt: .4, cursorDur: 1.3, click: true },
+      { t: s + 2.6, img: 'a06_donation_logged', cam: B('a06_donation_logged', 'form', 30), move: .6, cursor: ctr(B('a05_donation_filled', 'log')), focus: B('a06_donation_logged', 'toast', 10), focusAt: .3 },
+    ]);
+    setLower(c.lt, t, a + .1, b, 'Donation desk', 'A collection point logs stock', '24 blankets · Mayur Vihar');
+    fade(c.W.win, t, a - 1, b + .3, .01, .01);
+  });
+  // d03 + d04: needs board → matches → claim → lease
+  scene([S('d03') - .2, S('d05') - .25], (root) => ({ W: makeWin(root), lt: lowerThird(root), c1: callout(root), c2: callout(root), c3: callout(root) }), (c, t, [a, b]) => {
+    const s3 = S('d03'), s4 = S('d04');
+    const v = updateWin(c.W, t, [
+      { t: a, img: 'a07_needs', cam: 'full', xfade: .3 },
+      { t: s3 + .6, img: 'a07_needs', cam: B('a07_needs', 'first', 0).map((x, i) => (i === 3 ? x * 5 : x)), move: 1.0, focus: B('a07_needs', 'first', 4), focusAt: .5 },
+      { t: at('d03', 'each with matching') - .2, img: 'a08_matches', cam: B('a08_matches', 'need', 10), move: .9, xfade: .35, focus: B('a08_matches', 'matches', 6), focusAt: .5 },
+      { t: s4 + .1, img: 'a08_matches', cam: B('a08_matches', 'need', 10), cursor: ctr(B('a08_matches', 'claim')), cursorFrom: [ctr(B('a08_matches', 'claim'))[0] - 400, ctr(B('a08_matches', 'claim'))[1] + 160], cursorAt: .1, cursorDur: 1.0, click: true, focus: B('a08_matches', 'claim', 8), focusAt: .2 },
+      { t: s4 + 1.7, img: 'a09_claimed', cam: B('a08_matches', 'need', 10), move: .5, xfade: .2, cursor: ctr(B('a08_matches', 'claim')), focus: B('a09_claimed', 'toast', 8), focusAt: .1 },
+      { t: at('d04', 'A claim is') - .1, img: 'a10_run_lease', cam: B('a10_run_lease', 'run', 30), move: .8, xfade: .35, focus: B('a10_run_lease', 'timer', 10), focusAt: .8 },
+    ]);
+    placeCallout(c.c1, t, at('d03', 'most urgent'), at('d03', 'each with') - .1, 'Critical requests first', [1200, 260]);
+    placeCallout(c.c2, t, at('d03', 'nearest first') - .2, s4 - .1, 'Matching stock, nearest first<small>distance from the collection point to the shelter</small>', [1190, 860]);
+    placeCallout(c.c3, t, at('d04', 'ninety-minute') - .1, b - .1, '90-minute lease<small>expires on its own: the bundle returns to the pool</small>', [1180, 820]);
+    setLower(c.lt, t, a + .1, s4 - .1, 'Needs board', 'Urgent first, stock ranked by distance');
+    // second lower third for the claim
+    if (t > s4) setLower(c.lt, t, s4, b, 'Volunteer · Priya', 'Claims 30 blankets for Kashmere Gate');
+    fade(c.W.win, t, a - 1, b + .3, .01, .01);
+  });
+  // d05: the race, stacked split screen, then Rohan's dialog full size
+  scene([S('d05') - .25, S('d06') - .25], (root) => {
+    const L = makeWin(root, { x: 96, y: 128, w: 1728, h: 410, url: 'Priya · her phone' }), R = makeWin(root, { x: 96, y: 566, w: 1728, h: 410, url: 'Rohan · his phone' });
+    const F = makeWin(root, { url: 'Rohan · his phone' });
+    const flash = el('div', 'abs', '', root); css(flash, { inset: 0, background: '#fff', zIndex: 50 });
+    const sync = el('div', 'abs', '<span class="chip ghost mono" style="font-size:22px">Same bundle · same moment</span>', root); css(sync, { left: '50%', top: '62px', transform: 'translateX(-50%)', zIndex: 30 });
+    const resL = el('div', 'abs', '<span class="chip ok" style="font-size:26px;padding:14px 22px">✓ Priya wins the claim</span>', root); css(resL, { right: '130px', top: '470px', zIndex: 30 });
+    const resR = el('div', 'abs', '<span class="chip warn" style="font-size:26px;padding:14px 22px">Rohan: 409 · already claimed</span>', root); css(resR, { right: '130px', top: '908px', zIndex: 30 });
+    const lt = lowerThird(root);
+    return { L, R, F, flash, sync, resL, resR, lt };
+  }, (c, t, [a, b]) => {
+    const clickT = at('d05', 'tap the same') + .1, resT = at('d05', 'Exactly one'), fullT = at('d05', "Rohan isn't") - .3;
+    const around = (sh) => { const n = B(sh, 'need'), k = B(sh, 'claim'); return [n[0], k[1] - 150, n[2], 330]; };
+    const kP = around('a11_race_priya_before'), kR = around('a11_race_rohan_before');
+    const cP = ctr(B('a11_race_priya_before', 'claim')), cR = ctr(B('a11_race_rohan_before', 'claim'));
+    updateWin(c.L, t, [
+      { t: a, img: 'a11_race_priya_before', cam: kP, pad: 1.03, xfade: .3 },
+      { t: clickT - 1.1, img: 'a11_race_priya_before', cam: kP, pad: 1.03, cursor: cP, cursorFrom: [cP[0] - 420, cP[1] + 90], cursorAt: 0, cursorDur: 1.1, click: true },
+      { t: resT - .2, img: 'a12_race_priya_won', cam: (() => { const n = B('a12_race_priya_won', 'need'); return [n[0], n[1] - 10, n[2], 330]; })(), pad: 1.03, xfade: .15, move: .01 },
+    ]);
+    updateWin(c.R, t, [
+      { t: a, img: 'a11_race_rohan_before', cam: kR, pad: 1.03, xfade: .3 },
+      { t: clickT - 1.1, img: 'a11_race_rohan_before', cam: kR, pad: 1.03, cursor: cR, cursorFrom: [cR[0] - 380, cR[1] - 90], cursorAt: 0, cursorDur: 1.1, click: true },
+      { t: resT - .2, img: 'a12_race_rohan_lost', cam: B('a12_race_rohan_lost', 'dialog', 10), pad: 1.03, xfade: .15, move: .01 },
+    ]);
+    const altC = ctr(B('a12_race_rohan_lost', 'alt'));
+    updateWin(c.F, t, [
+      { t: fullT, img: 'a12_race_rohan_lost', cam: B('a12_race_rohan_lost', 'dialog', 20), xfade: .01 },
+      { t: at('d05', "he's shown") - .2, img: 'a12_race_rohan_lost', cam: B('a12_race_rohan_lost', 'dialog', 20), cursor: altC, cursorFrom: [altC[0] - 360, altC[1] + 140], cursorDur: 1.0, click: true, focus: B('a12_race_rohan_lost', 'alt', 6), focusAt: .2 },
+      { t: E('d05') - .1, img: 'a13_rohan_alt_claimed', cam: 'full', move: .5, xfade: .3 },
+    ]);
+    const split = [c.L.win, c.R.win]; split.forEach((e) => fade(e, t, a, fullT + .35, .35, .35));
+    fade(c.F.win, t, fullT, b + .3, .4, .01);
+    c.F.win.style.transform = `scale(${lerp(.94, 1, eout(prog(t, fullT, fullT + .6)))})`;
+    fade(c.sync, t, clickT - 1.4, resT + .6);
+    c.flash.style.opacity = t > clickT + .9 ? 0.2 * (1 - prog(t, clickT + 0.9, clickT + 1.25)) : 0;
+    fade(c.resL, t, resT, fullT + .2, .3, .3); fade(c.resR, t, resT + .25, fullT + .2, .3, .3);
+    setLower(c.lt, t, fullT + .2, b, 'Volunteer · Rohan', 'Not a dead end: next best bundles for the same shelter');
+  });
+  // d06: reroute
+  scene([S('d06') - .25, S('d07') - .2], (root) => {
+    const W = makeWin(root), co = callout(root), lt = lowerThird(root);
+    return { W, co, lt };
+  }, (c, t, [a, b]) => {
+    const s = S('d06');
+    updateWin(c.W, t, [
+      { t: a, img: 'a14_picked_up', cam: B('a14_picked_up', 'run', 30), xfade: .3 },
+      { t: at('d06', 'Kashmere Gate') - .3, img: 'a15_kg_lowered', cam: B('a15_kg_lowered', 'editor', 30), xfade: .3, move: .7, focus: B('a15_kg_lowered', 'warn', 8), focusAt: .5, cursor: ctr(B('a15_kg_lowered', 'save')), cursorFrom: ctr(B('a15_kg_lowered', 'qty')), cursorAt: .9, cursorDur: .9, click: true },
+      { t: at('d06', 'Within seconds') - .2, img: 'a17_reroute', cam: B('a17_reroute', 'callout', 20), xfade: .35, move: .8, focus: B('a17_reroute', 'callout', 4), focusAt: .6, ring: false },
+      { t: at('d06', 'One tap') - 1.0, img: 'a17_reroute', cam: B('a17_reroute', 'callout', 20), cursor: ctr(B('a17_reroute', 'deliver')), cursorFrom: [ctr(B('a17_reroute', 'deliver'))[0] - 380, ctr(B('a17_reroute', 'deliver'))[1] + 260], cursorAt: 0, cursorDur: 1.0, click: true, focus: B('a17_reroute', 'deliver', 6), focusAt: .1 },
+      { t: E('d06') - .2, img: 'a18_delivered', cam: 'full', xfade: .3, move: .6, focus: B('a18_delivered', 'toast', 8), focusAt: .3 },
+    ]);
+    placeCallout(c.co, t, at('d06', 'Within seconds'), at('d06', 'One tap') - 1.1, 'Driver warned on the next refresh<small>the board polls every 4 seconds</small>', [1180, 150]);
+    setLower(c.lt, t, a + .1, at('d06', 'Kashmere Gate') - .4, 'Volunteer · Priya', 'Picked up · on the way');
+    if (t > at('d06', 'Kashmere Gate') - .3 && t < at('d06', 'Within seconds') - .3) setLower(c.lt, t, at('d06', 'Kashmere Gate') - .3, at('d06', 'Within seconds') - .3, 'Shelter desk · Kashmere Gate', 'Lowers its blanket request mid-delivery');
+    if (t >= at('d06', 'Within seconds') - .3) setLower(c.lt, t, at('d06', 'Within seconds') - .3, b, 'Volunteer · Priya', 'Rerouted to Yamuna Pushta, one tap');
+    fade(c.W.win, t, a - 1, b + .3, .01, .01);
+  });
+  // d07: impact
+  scene([S('d07') - .2, S('d08') - .25], (root) => ({ W: makeWin(root), lt: lowerThird(root) }), (c, t, [a, b]) => {
+    updateWin(c.W, t, [
+      { t: a, img: 'a19_impact', cam: 'full', xfade: .3 },
+      { t: a + .7, img: 'a19_impact', cam: [60, 40, 950, 420], move: 1.2, focus: B('a19_impact', 'you', 16), focusAt: .8 },
+    ]);
+    setLower(c.lt, t, a + .1, b, 'Impact', 'Counts update for everyone');
+    fade(c.W.win, t, a - 1, b + .3, .01, .01);
+  });
+  // d08: race lab
+  scene([S('d08') - .25, demoB], (root) => {
+    const W = makeWin(root), lt = lowerThird(root);
+    const stats = el('div', 'abs', ['<b>1</b> accepted', '<b>19</b> rejected · 409', '<b>0</b> double bookings'].map((x, i) => `<div class="chip ${['ok', 'warn', ''][i]}" style="font-size:30px;padding:16px 26px;margin-right:16px">${x}</div>`).join(''), root);
+    css(stats, { left: '50%', top: '118px', transform: 'translateX(-50%)', whiteSpace: 'nowrap', zIndex: 30 });
+    return { W, lt, stats };
+  }, (c, t, [a, b]) => {
+    updateWin(c.W, t, [
+      { t: a, img: 'a20_racelab', cam: B('a20_racelab', 'fire', 330), xfade: .3, cursor: ctr(B('a20_racelab', 'fire')), cursorFrom: [ctr(B('a20_racelab', 'fire'))[0] + 300, ctr(B('a20_racelab', 'fire'))[1] + 200], cursorAt: .5, cursorDur: 1.0, click: true },
+      { t: at('d08', 'Twenty claims') + .6, img: 'a21_racelab_result', cam: [40, 40, 1900, 1040], xfade: .3, move: 1.2, focus: B('a21_racelab_result', 'waterfall', 6), focusAt: .8, ring: false },
+    ]);
+    c.stats.querySelectorAll('.chip').forEach((ch, i) => { const tt = [at('d08', 'one accepted'), at('d08', 'nineteen'), at('d08', 'zero')][i]; const p = eoutBack(prog(t, tt - .1, tt + .4)); css(ch, { opacity: clamp(p) * (1 - prog(t, b - .3, b)), transform: `scale(${lerp(.7, 1, p)})`, display: 'inline-flex' }); });
+    setLower(c.lt, t, a + .1, b, 'Race lab', '20 simultaneous claims against the real API');
+    fade(c.W.win, t, a - 1, b, .01, .3);
+  });
+
+  // ===== 5. TECH =====
+  scene([S('t01') - .5, E('t03') + .5], (root) => {
+    const kick = el('div', 'abs', '<div class="kicker">Under the hood · implemented</div>', root); css(kick, { left: '96px', top: '70px' });
+    const N = (x, y, title, sub, tag) => { const n = el('div', 'node', `${tag ? `<div class="tag">${tag}</div>` : ''}<b>${title}</b><span>${sub}</span>`, root); css(n, { left: x + 'px', top: y + 'px' }); return n; };
+    const nodes = {
+      user: N(96, 300, 'Browser', 'React app · polls the board every 4 s'),
+      cf: N(470, 170, 'CloudFront', 'HTTPS, caching, origin access control'),
+      s3: N(844, 170, 'S3', 'Static build, private bucket'),
+      apigw: N(470, 450, 'API Gateway', 'HTTP API · JWT authorizer'),
+      cognito: N(470, 730, 'Cognito', 'Coordinator sign-in, groups'),
+      lambda: N(844, 450, 'Lambda', 'One Node.js 22 router · X-Ray'),
+      ddb: N(1218, 450, 'DynamoDB', 'Conditional writes, transactions, TTL'),
+      gh: N(1218, 170, 'GitHub Actions', 'Tests, then deploy via OIDC'),
+      sam: N(1592, 170, 'SAM · CloudFormation', 'One template for every resource'),
+    };
+    const svg = el('div', 'abs', `<svg width="1920" height="1080"><g fill="none" stroke="#3b4554" stroke-width="3" stroke-linecap="round">
+      <path class="e e1" pathLength="1" d="M366 350 C 420 350, 420 230, 470 230"/><path class="e e2" pathLength="1" d="M740 230 L 844 230"/>
+      <path class="e e3" pathLength="1" d="M366 370 C 420 370, 420 510, 470 510"/><path class="e e4" pathLength="1" d="M740 510 L 844 510"/>
+      <path class="e e5" pathLength="1" d="M605 575 L 605 730"/><path class="e e6" pathLength="1" d="M1114 510 L 1218 510"/>
+      <path class="e e7" pathLength="1" d="M1488 230 L 1592 230"/></g>
+      <circle class="pk" r="7" fill="#8fb4ff"/><circle class="pk2" r="7" fill="#5ad6a0"/></svg>`, root); css(svg, { inset: 0, zIndex: 0 });
+    Object.values(nodes).forEach((n) => (n.style.zIndex = 1));
+    const code = el('div', 'code', `<span class="c">// claimBundle · backend/src/service.js</span>
+<span class="k">TransactWriteItems</span>([
+  { Update: bundle,  <span class="k">ConditionExpression</span>:
+      <span class="hl"><span class="s">'#s = :avail OR (#s = :claimed AND leaseUntil &lt; :now)'</span></span> },
+  { Put: claimSlot,  <span class="k">ConditionExpression</span>:
+      <span class="c">/* slot empty, or its unpicked lease expired */</span> },  <span class="c">// 3 slots per volunteer</span>
+])
+<span class="c">// same claimId on retry → treated as a replay, not a second claim</span>`, root);
+    css(code, { left: '772px', top: '640px', zIndex: 3, fontSize: '20px' });
+    const road = el('div', 'abs', `<div class="kicker" style="color:#929ba7">Roadmap · not built yet</div><div style="margin-top:18px;display:flex;gap:14px"><span class="chip ghost">Live push · WebSockets</span><span class="chip ghost">Offline action sync</span><span class="chip ghost">Route planning</span><span class="chip ghost">Alarms & dashboards</span></div>`, root);
+    css(road, { left: '96px', top: '900px', zIndex: 3 });
+    return { kick, nodes, svg, code, road };
+  }, (c, t, [a, b]) => {
+    fade(c.kick, t, a, b);
+    const show = { user: at('t01', 'serverless') - .2, cf: at('t01', 'CloudFront'), s3: at('t01', 'and S3'), apigw: at('t01', 'API Gateway'), lambda: at('t01', 'one Lambda'), cognito: at('t01', 'Cognito'), ddb: S('t02') + .2, gh: at('t03', 'GitHub Actions') - .3, sam: at('t03', 'SAM') - .3 };
+    const codeT = at('t02', 'conditional write') - .4, codeOut = S('t03') + .2;
+    for (const [k, n] of Object.entries(c.nodes)) {
+      const p = eoutBack(prog(t, show[k], show[k] + .5));
+      const dim = t > codeT && t < codeOut && !['lambda', 'ddb'].includes(k) ? .35 : 1;
+      css(n, { opacity: clamp(p) * dim * (1 - prog(t, b - .4, b)), transform: `translateY(${(1 - clamp(p)) * 20}px) scale(${lerp(.92, 1, clamp(p))})` });
+    }
+    const eT = [show.cf, show.s3, show.apigw, show.lambda, show.cognito, show.ddb, show.sam];
+    c.svg.querySelectorAll('.e').forEach((e, i) => { const q = eio(prog(t, eT[i], eT[i] + .6)); e.style.strokeDasharray = '1 1'; e.style.strokeDashoffset = 1 - q; e.style.opacity = 1 - prog(t, b - .4, b); });
+    // request packet: browser → API Gateway → Lambda → DynamoDB
+    const pk = c.svg.querySelector('.pk'); const route = [[366, 370], [470, 510], [844, 510], [1218, 510]];
+    const cyc = ((t - show.ddb) % 2.2) / 2.2; if (t > show.ddb + .5 && t < b - .5) { const seg = Math.min(2, Math.floor(cyc * 3)); const f = (cyc * 3) - seg; const [x1, y1] = route[seg + (seg > 0 ? 1 : 0)] || route[0]; const p0 = route[seg], p1 = route[seg + 1]; pk.setAttribute('cx', lerp(p0[0], p1[0], eio(f))); pk.setAttribute('cy', lerp(p0[1], p1[1], eio(f))); pk.style.opacity = 1; } else pk.style.opacity = 0;
+    const pk2 = c.svg.querySelector('.pk2'); const cy2 = ((t - show.cf) % 1.8) / 1.8; if (t > show.s3 && t < b - .5) { pk2.setAttribute('cx', lerp(366, 844, eio(cy2))); pk2.setAttribute('cy', lerp(350, 230, eio(Math.min(1, cy2 * 2)))); pk2.style.opacity = 1; } else pk2.style.opacity = 0;
+    const cp = eout(prog(t, codeT, codeT + .5)); css(c.code, { opacity: cp * (1 - prog(t, codeOut - .3, codeOut)), transform: `translateY(${(1 - cp) * 30}px)` });
+    const hl = c.code.querySelector('.hl'); hl.style.background = `rgba(240,166,40,${.22 * prog(t, at('t02', 'One winner') - .2, at('t02', 'One winner') + .3)})`;
+    const rp = eout(prog(t, at('t03', 'Live push') - .3, at('t03', 'Live push') + .3));
+    css(c.road, { opacity: rp * (1 - prog(t, b - .4, b)), transform: `translateY(${(1 - rp) * 20}px)` });
+    c.road.querySelectorAll('.chip').forEach((ch, i) => { const q = eout(prog(t, at('t03', 'Live push') + i * .35, at('t03', 'Live push') + i * .35 + .4)); ch.style.opacity = q; });
+  });
+
+  // ===== 6. IMPACT =====
+  scene([E('t03') + .5, S('c01') - .4], (root) => {
+    const map = buildMap(root, false);
+    const box = el('div', 'abs', `<div class="chip warn" style="font-size:22px"><span class="dot"></span>Working prototype · not yet used by a shelter</div>
+      <div class="h2 g" style="margin-top:44px">${words('No blanket left sitting in a hall.')}</div>
+      <div class="h2 g" style="margin-top:12px">${words('No wasted trip in the cold.')}</div>
+      <div class="h2 g" style="margin-top:12px">${words('No shelter left wondering if help is coming.')}</div>
+      <div class="body g2" style="margin-top:44px">Any city with donation points and night shelters could run it.</div>`, root);
+    css(box, { left: '110px', top: '250px', width: '1150px', zIndex: 2 });
+    const shade = el('div', 'abs', '', root); css(shade, { inset: 0, background: 'linear-gradient(90deg, rgba(10,12,15,.92) 0%, rgba(10,12,15,.6) 55%, rgba(10,12,15,.1) 100%)', zIndex: 1 });
+    return { map, box };
+  }, (c, t, [a, b]) => {
+    updateMap(c.map, t, { lightsOn: 1, labels: 0, routes: prog(t, S('i02'), E('i02')), zoom: lerp(1.0, 1.12, prog(t, a, b)), cx: 760, cy: 520 });
+    c.map.style.opacity = eout(prog(t, a, a + .8)) * (1 - prog(t, b - .4, b));
+    fade(c.box, t, a, b, .4, .35);
+    c.box.querySelector('.chip').style.opacity = eout(prog(t, S('i01'), S('i01') + .4));
+    const gs = c.box.querySelectorAll('.g'); const tt = [at('i02', 'no blanket'), at('i02', 'no wasted'), at('i02', 'and no shelter')];
+    gs.forEach((g, i) => animWords(g, t, tt[i] - .15, .06));
+    fade(c.box.querySelector('.g2'), t, E('i02') - .3, b + 5);
+  });
+
+  // ===== 7. CLOSE =====
+  scene([S('c01') - .4, T + 1], (root) => {
+    const c = el('div', 'center', `<div>${LOGO(130)}</div><div class="h1" style="margin-top:30px;font-size:96px">Blanket Run</div>
+      <div class="h2 tag" style="margin-top:22px;color:#8fb4ff;font-weight:500">${words('Every blanket has a destination.')}</div>
+      <div class="links" style="margin-top:64px;display:flex;gap:18px"><span class="chip ghost mono" style="font-size:22px">d38c56bmgvpt52.cloudfront.net</span><span class="chip ghost mono" style="font-size:22px">github.com/MdIbuA/blanket-run</span></div>
+      <div class="body cr" style="margin-top:48px;font-size:18px;color:#5d6672">Built for WeMakeDevs × AWS Winter Hacks · Music: Debussy, Clair de lune (1905 ed.), public-domain score · Voice: synthetic (Gemini TTS)</div>`, root);
+    return { c };
+  }, (c, t, [a, b]) => {
+    fade(c.c, t, a, T + 5, .5, .1);
+    c.c.querySelector('svg').style.transform = `scale(${lerp(.75, 1, eoutBack(prog(t, a, a + .9)))})`;
+    animWords(c.c.querySelector('.tag'), t, S('c01') + .4, .09);
+    c.c.querySelector('.links').style.opacity = eout(prog(t, E('c01') + .1, E('c01') + .7));
+    c.c.querySelector('.cr').style.opacity = eout(prog(t, E('c01') + .6, E('c01') + 1.2));
+  });
+
+
+  // ---- sound cues, derived from the same timeline as the picture
+  const brandA = E('s03') + .3;
+  const cues = [
+    { t: 0, type: 'wind', dur: S('s04') + 1.5 }, { t: E('t03') + .5, type: 'wind', dur: S('c01') - E('t03'), gain: .6 },
+    { t: brandA - .35, type: 'whoosh' }, { t: brandA + .2, type: 'boom' },
+    ...[at('s04', 'Two volunteers'), at('s04', 'Someone says'), at('s05', 'A shelter'), at('s05', 'and another')].map((t) => ({ t: t - .15, type: 'tick' })),
+    { t: E('s05') + .45, type: 'whoosh' }, { t: E('s05') + .6, type: 'shimmer' },
+    { t: demoA, type: 'whoosh' }, { t: S('d02') - .25, type: 'whoosh', gain: .6 }, { t: S('d03') - .25, type: 'whoosh', gain: .6 },
+    { t: S('d05') - .3, type: 'whoosh' }, { t: S('d06') - .3, type: 'whoosh', gain: .6 }, { t: S('d07') - .25, type: 'whoosh', gain: .6 }, { t: S('d08') - .3, type: 'whoosh', gain: .6 },
+    { t: E('d01') - .05, type: 'chime' }, { t: S('d02') + 2.65, type: 'chime' }, { t: S('d04') + 1.75, type: 'chime' },
+    { t: at('d05', 'Exactly one') - .15, type: 'chime' }, { t: at('d05', 'Exactly one') + .1, type: 'deny' },
+    { t: at('d05', 'tap the same') + 1.0, type: 'impact' },
+    { t: at('d06', 'Within seconds') - .15, type: 'alert' }, { t: E('d06') - .15, type: 'chime' },
+    ...[at('d08', 'one accepted'), at('d08', 'nineteen'), at('d08', 'zero')].map((t) => ({ t: t - .1, type: 'pop' })),
+    { t: S('t01') - .5, type: 'whoosh' }, { t: E('t03') + .45, type: 'whoosh', gain: .7 },
+    { t: S('c01') - .45, type: 'whoosh' }, { t: S('c01') - .1, type: 'boom' },
+  ];
+  window.cues = () => [...cues, ...[...CLICKS].map((t) => ({ t, type: 'click' }))].sort((a, b) => a.t - b.t);
+
+  // preload images
+  const names = new Set(); document.querySelectorAll('img').forEach((i) => names.add(i.src));
+  const all = Object.keys(BOX).filter((k) => /^a\d/.test(k));
+  await Promise.all(all.map((n) => { const im = new Image(); im.src = `assets/shots/${n}.png`; return im.decode().catch(() => {}); }));
+  await document.fonts.ready;
+}
+
+window.renderAt = async (t) => {
+  for (const s of scenes) {
+    const [a, b] = s.range; const on = t >= a && t < b;
+    s.root.style.display = on ? 'block' : 'none';
+    if (on) s.update(s.ctx, t, s.range);
+  }
+  document.getElementById('turb').setAttribute('seed', String(Math.floor(t * 30) % 97));
+  const T = TL.total;
+  document.getElementById('fade').style.opacity = Math.max(1 - prog(t, 0, 1.0), prog(t, T - 1.2, T));
+  const imgs = [...document.querySelectorAll('img')].filter((i) => i.offsetParent && !i.complete);
+  await Promise.all(imgs.map((i) => i.decode().catch(() => {})));
+};
+window.ready = init().then(() => true);
+</script>
+</body>
+</html>
